@@ -1332,6 +1332,22 @@ async function loadResult(){
     <h3 style="font-size:13px;margin-top:16px">各场景误差</h3>
     <table><tr><th>场景</th><th>3D RMSE (mm)</th><th>像素 RMS (px)</th><th>模式</th></tr>${scenes}</table>
     <div class="hint" style="margin-top:6px">3D RMSE：雷达圆心经外参变换到相机系后的欧氏距离；像素 RMS：投影回图像后与相机检测圆心的偏差（${rp.n_pairs||r.n_pairs||0} 个圆心对）。</div>`;
+  // 质量诊断（视角覆盖 / 系统偏差 / 不确定度）
+  try{
+    const q=await (await fetch('/api/quality')).json();
+    if(q&&q.ok){
+      const color=q.verdict==='good'?'var(--ok)':(q.verdict==='poor'?'#ff6b6b':'#ffb020');
+      const extra=q.issues&&q.issues.length?'<div class="hint" style="color:#ffb020;margin-top:6px">'+q.issues.join('；')+'</div>':'';
+      $('resultBody').insertAdjacentHTML('beforeend',
+        '<h3 style="font-size:13px;margin-top:16px">质量诊断</h3>'+
+        '<div class="kpi">'+
+          '<div class="box"><div class="v" style="color:'+color+'">'+q.verdict+'</div><div class="l">综合判定</div></div>'+
+          '<div class="box"><div class="v">'+(q.view_coverage.min_angle_deg!=null?q.view_coverage.min_angle_deg+'°':'—')+'</div><div class="l">最小视角夹角</div></div>'+
+          '<div class="box"><div class="v">'+(q.residuals.bias_ratio!=null?q.residuals.bias_ratio:'—')+'</div><div class="l">残差偏差比</div></div>'+
+          '<div class="box"><div class="v">'+(q.uncertainty.position_sigma_m*1000).toFixed(2)+' mm</div><div class="l">平移不确定度 σ</div></div>'+
+        '</div>'+extra);
+    }
+  }catch(e){}
   // 叠加图（stage② 与 stage③ 两处镜像）
   const cards=r.scenes.map(s=>`<div class="imgcard">
     <img src="/api/overlay/${s.bag}?t=${Date.now()}" onerror="this.style.display='none'">

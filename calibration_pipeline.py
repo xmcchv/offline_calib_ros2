@@ -57,7 +57,7 @@ def apply_config(cfg=None):
         CFG.ROI_DB = cfg["ROI_DB"]
 
 
-def run_calibration(bags=None, cfg=None, log_cb=None, save=True):
+def run_calibration(bags=None, cfg=None, log_cb=None, save=True, n_boot=300):
     """执行外参标定；返回 result dict。GUI worker 与 CLI 共用此入口。"""
     bags = resolve_bags(bags)
     log = log_cb or (lambda _m: None)
@@ -84,6 +84,16 @@ def run_calibration(bags=None, cfg=None, log_cb=None, save=True):
             json.dump(result, f, indent=2, ensure_ascii=False)
         log(f"联合 RMSE={result['rmse_m']*1000:.2f} mm (N={result['n_pairs']})")
         log(f"已保存 {CFG.CALIB_JSON}")
+        # 质量诊断单独存文件，不污染标定结果本身
+        try:
+            from calibration_quality import diagnose, summarize
+            q = diagnose(result, n_boot=n_boot)
+            with open(CFG.QUALITY_JSON, "w", encoding="utf-8") as f:
+                json.dump(q, f, indent=2, ensure_ascii=False)
+            log(summarize(q))
+            log(f"质量诊断已保存 {CFG.QUALITY_JSON}")
+        except Exception as e:
+            log(f"质量诊断失败: {e}")
     return result
 
 

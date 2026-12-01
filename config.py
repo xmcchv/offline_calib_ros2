@@ -32,6 +32,7 @@ SETTINGS_JSON = os.path.join(CONFIG_DIR, "settings.json")
 INTRINSICS_JSON = os.path.join(CONFIG_DIR, "intrinsics.json")
 CALIB_JSON = os.path.join(CONFIG_DIR, "calibration.json")
 CALIB_AUTO_JSON = os.path.join(CONFIG_DIR, "calibration_auto.json")
+QUALITY_JSON = os.path.join(CONFIG_DIR, "quality_report.json")  # 标定质量诊断报告
 
 
 def load_settings():

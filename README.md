@@ -352,6 +352,7 @@ offline_calib_ros2/
 │   ├── calibration_chessboard.json # 方法 B 棋盘格平面标定的外参结果（不覆盖前两者）
 │   ├── calibration_before_chessboard.json # 采用方法 B 结果前 calibration.json 的自动备份
 │   ├── settings.json        # 持久化：bag 根目录/抽取话题 + 方法A(top层 intrinsics/geometry/roi_db) + 方法B(method_b 区块)
+│   ├── quality_report.json  # 标定质量诊断：视角覆盖 / 残差偏差 / 外参不确定度
 │   └── example_config       # 空占位文件（保留，不参与运行）
 ├── data/                    # 数据
 │   ├── rosbag2/             # 5 个 rosbag2 目录（db3 + metadata.yaml），路径可在 GUI 配置
@@ -385,6 +386,7 @@ offline_calib_ros2/
 ├── web_3d/                  # 3D 前端：index.html（可视化）/ roi.html（圆孔ROI框选）/ chessboard_pick.html（方法 B 点选板面）+ vendor/
 ├── run_all.py               # 命令行一键流水线（调用 calibration_pipeline）
 ├── calibration_pipeline.py  # GUI / CLI 共用的标定流程：场景解析、配置应用、标定、叠加图
+├── calibration_quality.py   # 质量诊断：视角覆盖、系统偏差、bootstrap 不确定度
 ├── scripts/                 # 阶段⓪调用的采集脚本 + 独立辅助脚本
 │   ├── view3d_server.py     # 独立 3D 服务（GUI 已内置 3D，通常无需启动）
 │   ├── ros2_colorize_cloud.py  # 真机单文件节点：图像+点云 -> RGB 彩色点云
@@ -404,6 +406,21 @@ offline_calib_ros2/
 另外 4 个圆孔无 ID、矩形有 180° 对称歧义：单场景 RMSE 可能相近但外参完全相反，
 `auto_calibrate()` 枚举所有低残差对应并按**多场景外参一致性**全局挑选，避免联合 RMSE 虚高。
 当前 5 个场景（人工确认 ROI）联合 RMSE 约 4.65 mm。
+
+### 质量诊断
+
+仅看 RMSE 无法判断结果是否可信。`calibration_quality.py` 在每次标定后生成
+`config/quality_report.json`（GUI 结果页也显示摘要），报告三类指标：
+
+- **视角覆盖**：各场景板面法向的两两夹角与分布各向同性。最小夹角小于 15° 时
+  旋转/平移耦合、外参退化；当前数据的 5 个视角法向夹角仅 3.8°~26.4°，被判为退化，
+  应补充板面朝向明显不同的场景再标定。
+- **残差系统偏差**：残差均值与随机噪声的比值，显著非零说明圆心提取/时间同步/
+  畸变模型存在系统误差。
+- **外参不确定度**：bootstrap 重采样估计的平移/旋转标准差；平移超过 10mm 或
+  旋转超过 1° 给出警告。
+
+综合判定为 `good` / `warning` / `poor`。CLI 会打印摘要，GUI 在「外参结果」卡片显示。
 
 ## 真机彩色点云节点
 

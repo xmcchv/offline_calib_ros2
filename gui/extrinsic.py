@@ -329,6 +329,26 @@ def api_result():
     return jsonify(None)
 
 
+@bp.route("/api/quality")
+def api_quality():
+    """标定质量诊断：优先读报告文件，缺失时用当前结果现算。"""
+    if os.path.exists(CFG.QUALITY_JSON):
+        try:
+            with open(CFG.QUALITY_JSON, encoding="utf-8") as f:
+                return jsonify(json.load(f))
+        except Exception:
+            pass
+    try:
+        from calibration_quality import diagnose
+        from validate import load_result
+        r = load_result()
+        if not r:
+            return jsonify(None)
+        return jsonify(diagnose(r, n_boot=200))
+    except Exception as e:
+        return jsonify(dict(ok=False, reason=str(e))), 500
+
+
 @bp.route("/api/overlay/<bag>")
 def api_overlay(bag):
     return send_from_directory(CFG.OUT_DIR, f"overlay_{bag}.png")
