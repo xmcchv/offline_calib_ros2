@@ -8,7 +8,12 @@ import itertools
 import numpy as np
 from scipy import spatial
 
-from config import DELTA_WIDTH_CIRC, DELTA_HEIGHT_CIRC, CIRCLE_RADIUS
+import config as CFG
+
+
+def _resolve(name, value):
+    """None 表示未显式指定，运行时从 config 读取（GUI 改配置后立即生效）。"""
+    return getattr(CFG, name) if value is None else value
 
 
 def fit_plane(pts):
@@ -77,9 +82,11 @@ def circle_from3(t):
     return cx, cy, np.hypot(x1 - cx, y1 - cy)
 
 
-def ransac_circles(P, r_target=CIRCLE_RADIUS, r_tol=0.035, n_iter=6000,
+def ransac_circles(P, r_target=None, r_tol=0.035, n_iter=6000,
                    seed=1, inlier_th=0.010, min_inliers=30):
     """在边界点上做半径受限的 RANSAC，逐个剔除内点寻找多个圆。"""
+    r_target = _resolve("CIRCLE_RADIUS", r_target)
+    P = np.asarray(P, float)[:, :2]  # 只取 x-y；允许调用方传带 z 的点
     rng = np.random.default_rng(seed)
     remaining = np.arange(len(P))
     out = []
@@ -107,8 +114,10 @@ def ransac_circles(P, r_target=CIRCLE_RADIUS, r_tol=0.035, n_iter=6000,
     return np.array(out)
 
 
-def find_rectangle(circ, dw=DELTA_WIDTH_CIRC, dh=DELTA_HEIGHT_CIRC, len_tol=0.06):
+def find_rectangle(circ, dw=None, dh=None, len_tol=0.06):
     """从检测圆中选出构成 dw×dh 矩形的 4 个，按 6 条两两距离评分。"""
+    dw = _resolve("DELTA_WIDTH_CIRC", dw)
+    dh = _resolve("DELTA_HEIGHT_CIRC", dh)
     C = circ[:, :2]
     target = np.sort([dh, dh, dw, dw, np.hypot(dw, dh), np.hypot(dw, dh)])
     best, be = None, np.inf
@@ -134,13 +143,16 @@ def sort_ccw(pts):
     return v
 
 
-def detect(cloud, roi, dw=DELTA_WIDTH_CIRC, dh=DELTA_HEIGHT_CIRC,
-           radius=CIRCLE_RADIUS, verbose=False, plane_hint=None):
+def detect(cloud, roi, dw=None, dh=None, radius=None,
+           verbose=False, plane_hint=None):
     """cloud 可为 npy 路径或 (N,>=3) 数组；roi=(xmin,xmax,ymin,ymax,zmin,zmax)。
 
     plane_hint=(中心3, 法向3)：可选，由 auto_config 从密度峰值算出的精确板面。
     提供时跳过内部 fit_plane（ROI 边缘背景会把内部拟合带偏），只按该平面取内点。
     """
+    dw = _resolve("DELTA_WIDTH_CIRC", dw)
+    dh = _resolve("DELTA_HEIGHT_CIRC", dh)
+    radius = _resolve("CIRCLE_RADIUS", radius)
     a = np.load(cloud) if isinstance(cloud, str) else cloud
     x, y, z = a[:, 0], a[:, 1], a[:, 2]
     xmin, xmax, ymin, ymax, zmin, zmax = roi
@@ -217,8 +229,7 @@ def detect(cloud, roi, dw=DELTA_WIDTH_CIRC, dh=DELTA_HEIGHT_CIRC,
 
 if __name__ == "__main__":
     np.set_printoptions(suppress=True, precision=4)
-    from config import DATA_DIR, BAGS, ROI_DB
-    for bag in BAGS:
+    for bag in CFG.BAGS:
         print("=====", bag, "=====")
-        r = detect(f"{DATA_DIR}/{bag}_cloud.npy", ROI_DB[bag], verbose=True)
+        r = detect(f"{CFG.DATA_DIR}/{bag}_cloud.npy", CFG.ROI_DB[bag], verbose=True)
         print("  OK:", r["ok"], r.get("reason", ""))

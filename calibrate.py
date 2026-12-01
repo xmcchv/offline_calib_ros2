@@ -11,8 +11,8 @@ import os
 
 import numpy as np
 
-from config import (DATA_DIR, OUT_DIR, CALIB_JSON, BAGS, ROI_DB, K_BAG, D_BAG,
-                    K_USER, D_USER)
+import config as CFG
+from config import DATA_DIR, OUT_DIR, CALIB_JSON, BAGS
 from camera_detect import detect as cam_detect
 from lidar_detect import detect as lidar_detect
 
@@ -85,7 +85,8 @@ def image_for(bag):
 
 
 def run(use_user_intrinsics=False, verbose=True):
-    K, D = (K_USER, D_USER) if use_user_intrinsics else (K_BAG, D_BAG)
+    K, D = ((CFG.K_USER, CFG.D_USER) if use_user_intrinsics
+            else (CFG.K_BAG, CFG.D_BAG))
     Tfac = factory_T()
     scenes, Ls, Cs = [], [], []
 
@@ -99,7 +100,7 @@ def run(use_user_intrinsics=False, verbose=True):
                 print("  camera FAILED:", cr.get("reason"))
             continue
         cam = sort_pattern_centers(cr["centers_cam"], "camera")
-        lr = lidar_detect(f"{DATA_DIR}/{bag}_cloud.npy", ROI_DB[bag], verbose=verbose)
+        lr = lidar_detect(f"{DATA_DIR}/{bag}_cloud.npy", CFG.ROI_DB[bag], verbose=verbose)
         if not lr["ok"]:
             if verbose:
                 print("  lidar FAILED:", lr.get("reason"))
@@ -118,7 +119,7 @@ def run(use_user_intrinsics=False, verbose=True):
         scenes.append(dict(bag=bag, T=T.tolist(), rmse_m=rmse,
                            lidar=lid.tolist(), camera=cam.tolist(),
                            camera_px=cam_px_sorted.tolist(),
-                           roi=ROI_DB[bag]))
+                           roi=CFG.ROI_DB[bag]))
         Ls.append(lid)
         Cs.append(cam)
 

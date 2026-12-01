@@ -25,7 +25,7 @@ try:
 except ImportError:
     o3d = None
 
-from config import DATA_DIR, OUT_DIR, ROI_DB, IMAGE_WIDTH, IMAGE_HEIGHT, K_BAG, D_BAG
+from config import DATA_DIR, OUT_DIR, IMAGE_WIDTH, IMAGE_HEIGHT
 from validate import load_result, evaluate, draw_overlay, image_for, project
 
 

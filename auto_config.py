@@ -11,9 +11,9 @@ import cv2
 import numpy as np
 
 import config as CFG
-from config import (ROOT, DATA_DIR, OUT_DIR, CALIB_AUTO_JSON,
-                    INTENSITY_TH, MARKER_SIZE, DELTA_WIDTH_QR, DELTA_HEIGHT_QR,
-                    DELTA_WIDTH_CIRC, DELTA_HEIGHT_CIRC, CIRCLE_RADIUS, ARUCO_IDS)
+# 只导入不随 GUI 修改的路径常量；所有可变配置统一走 CFG.* 动态读取，
+# 避免 `from config import X` 在 import 时固化值导致 GUI 改配置无效。
+from config import ROOT, DATA_DIR, OUT_DIR, CALIB_AUTO_JSON
 
 ARUCO_DICT = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_250)
 
@@ -52,11 +52,12 @@ def detect_board(image_path):
 
 
 def board_geometry_from_config():
-    return dict(marker_size=MARKER_SIZE,
-                delta_width_qr=DELTA_WIDTH_QR, delta_height_qr=DELTA_HEIGHT_QR,
-                delta_width_circ=DELTA_WIDTH_CIRC,
-                delta_height_circ=DELTA_HEIGHT_CIRC,
-                circle_radius=CIRCLE_RADIUS, aruco_ids=list(ARUCO_IDS))
+    return dict(marker_size=CFG.MARKER_SIZE,
+                delta_width_qr=CFG.DELTA_WIDTH_QR,
+                delta_height_qr=CFG.DELTA_HEIGHT_QR,
+                delta_width_circ=CFG.DELTA_WIDTH_CIRC,
+                delta_height_circ=CFG.DELTA_HEIGHT_CIRC,
+                circle_radius=CFG.CIRCLE_RADIUS, aruco_ids=list(CFG.ARUCO_IDS))
 
 
 # ---------- 3) 自动 ROI ----------
@@ -86,9 +87,10 @@ def fit_plane_local(pts):
     return c, n / np.linalg.norm(n), pts
 
 
-def auto_roi(cloud_path, intensity_th=INTENSITY_TH, margin=0.15, leaf=0.1,
+def auto_roi(cloud_path, intensity_th=None, margin=0.15, leaf=0.1,
              verbose=False, x_range=(0.5, 5.0), z_range=(-0.6, 2.2)):
     """从累计点云自动框定标定板 ROI=(xmin,xmax,ymin,ymax,zmin,zmax)。"""
+    intensity_th = CFG.INTENSITY_TH if intensity_th is None else intensity_th
     a = np.load(cloud_path)
     pts = a[:, :3].astype(float)
     it = a[:, 3]
@@ -240,7 +242,7 @@ def auto_detect_scene(bag, verbose=False, intrinsics_override=None, roi_override
         xmin, xmax, ymin, ymax, zmin, zmax = roi2
         m = ((p[:, 0] >= xmin) & (p[:, 0] <= xmax) & (p[:, 1] >= ymin) &
              (p[:, 1] <= ymax) & (p[:, 2] >= zmin) & (p[:, 2] <= zmax) &
-             (it > INTENSITY_TH))
+             (it > CFG.INTENSITY_TH))
         if roi is None:
             # 自动 ROI 失败（例如 bad normal）：用人工框本身构造平面提示，
             # 后续优先从框内高反点重新拟合，拟合不出来则用大致朝向 +x。

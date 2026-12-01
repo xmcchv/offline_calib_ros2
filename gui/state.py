@@ -118,23 +118,9 @@ def _dir_size_mb(path):
 
 def _apply_config(cfg):
     """把 GUI 编辑的参数写回 config 模块（仅进程内），供检测函数读取。
-    持久化由调用方（/api/config POST）显式完成；这里只负责进程内同步。
+
+    实现放在 calibration_pipeline，GUI 与 CLI 共用同一份配置应用逻辑；
+    持久化由调用方（/api/config POST 或标定 worker）显式完成。
     """
-    def setf(name, val):
-        if name in cfg and cfg[name] is not None:
-            setattr(CFG, name, val)
-    for k in ["K_BAG", "D_BAG", "IMG_TOPIC", "PC_TOPIC"]:
-        setf(k, cfg.get(k))
-    if cfg.get("geometry"):
-        # BOARD_W/H 是全尺寸，转半尺寸；其余按 GEOMETRY_KEYS 映射
-        CFG.apply_geometry(cfg["geometry"], persist=False)
-    if cfg.get("ROI_DB"):
-        CFG.ROI_DB = cfg["ROI_DB"]
-    # 同步 auto_config/calibrate 里 from config import 的副本
-    import auto_config, camera_detect, lidar_detect, calibrate
-    for m in (auto_config, camera_detect, lidar_detect, calibrate):
-        for k in ["K_BAG", "D_BAG", "MARKER_SIZE", "DELTA_WIDTH_QR", "DELTA_HEIGHT_QR",
-                  "DELTA_WIDTH_CIRC", "DELTA_HEIGHT_CIRC", "CIRCLE_RADIUS", "ARUCO_IDS",
-                  "ROI_DB", "IMG_TOPIC", "PC_TOPIC"]:
-            if hasattr(m, k) and hasattr(CFG, k):
-                setattr(m, k, getattr(CFG, k))
+    from calibration_pipeline import apply_config
+    apply_config(cfg)

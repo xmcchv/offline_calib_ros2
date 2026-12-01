@@ -173,6 +173,10 @@ python run_all.py --extract --no-gui   # 抽取 + 标定 + 校验，不开窗口
 python run_all.py --no-gui             # 用已抽取数据重标定
 ```
 
+命令行与 GUI 共用 `calibration_pipeline.py` 的同一套流程：场景列表优先取 `settings.json`
+中人工确认过的 ROI 库（不再用会过期的硬编码 bag 名），标定和叠加图生成走同一实现，
+因此两种方式结果一致。`--extract` 时会先扫描原始 rosbag 目录。
+
 ### 3. 浏览器交互式 3D 可视化（GUI 内置，可自由拖动视角）
 
 运行 `python calib_gui.py`（5089），切到「交互式 3D 可视化」即可。基于 Three.js/WebGL，
@@ -379,7 +383,8 @@ offline_calib_ros2/
 │   ├── viz_report.py        # 阶段③静态可视化图片生成与 API
 │   └── state.py             # 共享常量、任务状态、配置同步
 ├── web_3d/                  # 3D 前端：index.html（可视化）/ roi.html（圆孔ROI框选）/ chessboard_pick.html（方法 B 点选板面）+ vendor/
-├── run_all.py               # 一键流水线
+├── run_all.py               # 命令行一键流水线（调用 calibration_pipeline）
+├── calibration_pipeline.py  # GUI / CLI 共用的标定流程：场景解析、配置应用、标定、叠加图
 ├── scripts/                 # 阶段⓪调用的采集脚本 + 独立辅助脚本
 │   ├── view3d_server.py     # 独立 3D 服务（GUI 已内置 3D，通常无需启动）
 │   ├── ros2_colorize_cloud.py  # 真机单文件节点：图像+点云 -> RGB 彩色点云

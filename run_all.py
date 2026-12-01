@@ -6,14 +6,14 @@
     python run_all.py --no-gui        # 只做标定+2D校验，不开 Open3D 窗口
 """
 import argparse
-import json
+import glob
 import os
 
 import numpy as np
 
-from config import BAGS, OUT_DIR, CALIB_JSON
-from auto_config import auto_calibrate
-from validate import evaluate, draw_overlay, load_result
+import config as CFG
+from calibration_pipeline import resolve_bags, run_calibration, generate_overlays
+from validate import evaluate
 from validate_open3d import build_geometries, show
 
 np.set_printoptions(suppress=True, precision=4)
@@ -25,29 +25,24 @@ def main():
     ap.add_argument("--no-gui", action="store_true", help="不开 Open3D 窗口")
     args = ap.parse_args()
 
+    bags = resolve_bags()
     if args.extract:
         from bag_extract import process_bag
-        for b in BAGS:
+        # 抽取时从原始 rosbag 目录扫描，不依赖抽取产物或硬编码 BAGS
+        raw = sorted(os.path.basename(os.path.dirname(p))
+                     for p in glob.glob(f"{CFG.BAG_ROOT}/*/*.db3"))
+        for b in (raw or bags):
             process_bag(b, allow_auto_topic=True)
+        bags = resolve_bags()
 
+    print(f"标定场景 {len(bags)} 个（来自人工 ROI 库 / 抽取产物）")
     print("\n########## 全自动标定 ##########")
-    result = auto_calibrate(BAGS, verbose=True)
-    out = CALIB_JSON
-    json.dump(result, open(out, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
-    print(f"\nSaved: {out}")
+    result = run_calibration(bags, log_cb=print, save=True)
 
     print("\n########## 重投影校验 ##########")
-    evals = evaluate(result)
-    T = np.array(result["T_cam_lidar"], float)
-    K = np.array(result["K"], float)
-    D = np.array(result.get("D", [0, 0, 0, 0, 0]), float)
-    from config import DATA_DIR
-    for item in evals:
-        cp = f"{DATA_DIR}/{item['bag']}_cloud.npy"
-        op = os.path.join(OUT_DIR, f"overlay_{item['bag']}.png")
-        n = draw_overlay(item, T, K, D, cp, op)
-        print(f"  overlay {item['bag'][-14:]}: {n} pts -> {os.path.basename(op)}")
-        if not args.no_gui:
+    generate_overlays(result, log_cb=print)
+    if not args.no_gui:
+        for item in evaluate(result):
             geoms, colorizer = build_geometries(item, result)
             show(geoms, item["bag"], colorizer=colorizer)
 

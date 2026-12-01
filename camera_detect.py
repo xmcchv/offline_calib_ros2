@@ -7,15 +7,26 @@ solvePnP 与 projectPoints 都接收 D，OpenCV 会自动做 plumb_bob 畸变，
 import cv2
 import numpy as np
 
-from config import (MARKER_SIZE, DELTA_WIDTH_QR, DELTA_HEIGHT_QR,
-                    DELTA_WIDTH_CIRC, DELTA_HEIGHT_CIRC, ARUCO_IDS,
-                    K_BAG, D_BAG)
+import config as CFG
 
 
-def board_geometry(marker_size=MARKER_SIZE, dw_qr=DELTA_WIDTH_QR,
-                   dh_qr=DELTA_HEIGHT_QR, dw_circ=DELTA_WIDTH_CIRC,
-                   dh_circ=DELTA_HEIGHT_CIRC):
+def _resolve(name, value):
+    """None 表示未显式指定，运行时从 config 读取（GUI 改配置后立即生效）。
+
+    旧的 `from config import X` + `def f(x=X)` 会在 import 时把值固化进函数签名，
+    GUI 修改配置后仍用旧值；这里统一改为延迟解析。
+    """
+    return getattr(CFG, name) if value is None else value
+
+
+def board_geometry(marker_size=None, dw_qr=None, dh_qr=None,
+                   dw_circ=None, dh_circ=None):
     """构造 4 个 marker 的角点以及 4 个圆孔中心（标定板系，z=0）。"""
+    marker_size = _resolve("MARKER_SIZE", marker_size)
+    dw_qr = _resolve("DELTA_WIDTH_QR", dw_qr)
+    dh_qr = _resolve("DELTA_HEIGHT_QR", dh_qr)
+    dw_circ = _resolve("DELTA_WIDTH_CIRC", dw_circ)
+    dh_circ = _resolve("DELTA_HEIGHT_CIRC", dh_circ)
     corners, circles = [], []
     for i in range(4):
         x_q = -1 if (i % 3) == 0 else 1
@@ -33,9 +44,12 @@ def board_geometry(marker_size=MARKER_SIZE, dw_qr=DELTA_WIDTH_QR,
             np.array(circles, np.float32))
 
 
-def detect(image_path, K=K_BAG, D=D_BAG, marker_size=MARKER_SIZE,
+def detect(image_path, K=None, D=None, marker_size=None,
            verbose=False, save_vis=False):
     """返回相机系圆心 centers_cam、像素圆心 centers_px、位姿与内参。"""
+    K = _resolve("K_BAG", K)
+    D = _resolve("D_BAG", D)
+    marker_size = _resolve("MARKER_SIZE", marker_size)
     img = cv2.imread(image_path)
     if img is None:
         return dict(ok=False, reason="cannot read image")
@@ -54,7 +68,7 @@ def detect(image_path, K=K_BAG, D=D_BAG, marker_size=MARKER_SIZE,
     board_corners, circle_centers = board_geometry(marker_size)
     obj_pts, img_pts = [], []
     if ids is not None:
-        for bi, bid in enumerate(ARUCO_IDS):
+        for bi, bid in enumerate(CFG.ARUCO_IDS):
             hits = np.where(ids.ravel() == bid)[0]
             if len(hits) == 0:
                 continue
@@ -136,13 +150,18 @@ def _order_rms_from_detections(detections, K, D, marker_size,
     return order_rms, per_best, all_ids
 
 
-def rank_id_orders(detections, K=K_BAG, D=D_BAG, marker_size=MARKER_SIZE,
-                   dw_qr=DELTA_WIDTH_QR, dh_qr=DELTA_HEIGHT_QR):
+def rank_id_orders(detections, K=None, D=None, marker_size=None,
+                   dw_qr=None, dh_qr=None):
     """对已检测的角点分组按排列评分，返回最优 ID 顺序与置信度。
 
     detections: list[dict[int, ndarray(4,2)]]。与 auto_detect_id_order 的
     差异仅在输入是角点而非图像路径，便于单元测试与复用。
     """
+    K = _resolve("K_BAG", K)
+    D = _resolve("D_BAG", D)
+    marker_size = _resolve("MARKER_SIZE", marker_size)
+    dw_qr = _resolve("DELTA_WIDTH_QR", dw_qr)
+    dh_qr = _resolve("DELTA_HEIGHT_QR", dh_qr)
     order_rms, per_best, all_ids = _order_rms_from_detections(
         detections, K, D, marker_size, dw_qr, dh_qr)
     if not order_rms:
@@ -168,9 +187,8 @@ def rank_id_orders(detections, K=K_BAG, D=D_BAG, marker_size=MARKER_SIZE,
     }
 
 
-def auto_detect_id_order(image_paths, K=K_BAG, D=D_BAG, marker_size=MARKER_SIZE,
-                         dw_qr=DELTA_WIDTH_QR, dh_qr=DELTA_HEIGHT_QR,
-                         verbose=False):
+def auto_detect_id_order(image_paths, K=None, D=None, marker_size=None,
+                         dw_qr=None, dh_qr=None, verbose=False):
     """从标定板图像自动识别 ArUco ID 在 board_geometry 槽位中的顺序。
 
     board_geometry 的 4 个槽位（左上、右上、左下、右下）物点固定，但「哪个 ID
