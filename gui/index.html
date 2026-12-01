@@ -1055,6 +1055,17 @@ async function applyGeometry(){
   const r=await (await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({geometry})})).json();
   if(r.ok&&r.geometry){CFG.geometry.BOARD_W=r.geometry.BOARD_W;CFG.geometry.BOARD_H=r.geometry.BOARD_H;}
 }
+// 统一 JSON 请求：旧版 GUI 服务缺接口时会返回 404 HTML，直接 .json() 会报
+// "Unexpected token '<'"，这里提前识别并给出可操作的提示。
+async function fetchJsonChecked(url, options){
+  const resp=await fetch(url,options);
+  if(!resp.ok) throw new Error('接口 '+url+' 返回 HTTP '+resp.status+
+    '；GUI 服务可能是旧版本，请完全退出后重启服务并刷新页面');
+  const ct=resp.headers.get('content-type')||'';
+  if(!ct.includes('application/json')) throw new Error('接口 '+url+
+    ' 未返回 JSON（'+ct+'）；GUI 服务可能是旧版本，请重启服务');
+  return resp.json();
+}
 // 从抽取图像自动识别 ArUco ID 的槽位顺序（枚举 24 种排列 + PnP 重投影 RMS）
 async function autoArucoOrder(){
   const btn=$('btnAutoAruco'), info=$('arucoOrderInfo');
@@ -1064,8 +1075,8 @@ async function autoArucoOrder(){
     const K=[...document.querySelectorAll('.k')].map(x=>x.value.split(',').map(Number));
     const D=$('D').value.split(',').map(Number);
     const geometry={}; document.querySelectorAll('.geom').forEach(x=>geometry[x.dataset.k]=Number(x.value));
-    const j=await (await fetch('/api/aruco_order',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({K,D,geometry})})).json();
+    const j=await fetchJsonChecked('/api/aruco_order',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({K,D,geometry})});
     if(!j.ok){info.textContent='识别失败：'+(j.reason||'未知原因');return;}
     $('arucoIds').value=j.order.join(',');
     info.innerHTML=`识别结果 <b style="color:#0a7">${j.order.join(',')}</b> · 重投影 RMS <b>${j.rms}px</b> · 次优 ${j.second_rms}px（相差 ${j.ratio}×） · ${j.n_images} 张图`+
@@ -1334,7 +1345,7 @@ async function loadResult(){
     <div class="hint" style="margin-top:6px">3D RMSE：雷达圆心经外参变换到相机系后的欧氏距离；像素 RMS：投影回图像后与相机检测圆心的偏差（${rp.n_pairs||r.n_pairs||0} 个圆心对）。</div>`;
   // 质量诊断（视角覆盖 / 系统偏差 / 不确定度）
   try{
-    const q=await (await fetch('/api/quality')).json();
+    const q=await fetchJsonChecked('/api/quality');
     if(q&&q.ok){
       const color=q.verdict==='good'?'var(--ok)':(q.verdict==='poor'?'#ff6b6b':'#ffb020');
       const extra=q.issues&&q.issues.length?'<div class="hint" style="color:#ffb020;margin-top:6px">'+q.issues.join('；')+'</div>':'';
@@ -1347,7 +1358,10 @@ async function loadResult(){
           '<div class="box"><div class="v">'+(q.uncertainty.position_sigma_m*1000).toFixed(2)+' mm</div><div class="l">平移不确定度 σ</div></div>'+
         '</div>'+extra);
     }
-  }catch(e){}
+  }catch(e){
+    if($('resultBody')) $('resultBody').insertAdjacentHTML('beforeend',
+      '<div class="hint" style="color:#ffb020;margin-top:8px">质量诊断不可用：'+e.message+'</div>');
+  }
   // 叠加图（stage② 与 stage③ 两处镜像）
   const cards=r.scenes.map(s=>`<div class="imgcard">
     <img src="/api/overlay/${s.bag}?t=${Date.now()}" onerror="this.style.display='none'">
