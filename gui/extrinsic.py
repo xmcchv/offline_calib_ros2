@@ -349,6 +349,84 @@ def api_quality():
         return jsonify(dict(ok=False, reason=str(e))), 500
 
 
+@bp.route("/api/quality_poses")
+def api_quality_poses():
+    """质量诊断三维视图的数据源：多场景标定板位姿 + 法向夹角 + 诊断摘要。
+
+    与 /api/quality 的区别：这里输出每块板的 4 个圆心点与板面法向，供前端在
+    统一坐标系（雷达系或相机系）中渲染，直观看到「视角集中导致外参退化」。
+    法向在相机系用 calibration_quality._plane_normal 计算，与质量报告一致；
+    雷达系法向由 R_cam_lidar^T 旋转而来，因此两个视图的夹角完全相同。
+    """
+    if not os.path.exists(CFG.CALIB_JSON):
+        return jsonify(ok=False, reason="尚无外参标定结果，请先完成标定")
+    try:
+        with open(CFG.CALIB_JSON, encoding="utf-8") as f:
+            result = json.load(f)
+    except Exception as e:
+        return jsonify(ok=False, reason=f"读取标定结果失败: {e}")
+    raw_scenes = result.get("scenes") or []
+    if len(raw_scenes) < 2:
+        return jsonify(ok=False, reason="至少需要 2 个场景才能诊断视角覆盖")
+    try:
+        T = np.asarray(result["T_cam_lidar"], float)
+        R = T[:3, :3]
+        from calibration_quality import _plane_normal
+        items, normals = [], []
+        for sc in raw_scenes:
+            cam = np.asarray(sc.get("camera") or [], float)
+            lid = np.asarray(sc.get("lidar") or [], float)
+            if len(cam) < 3 or len(lid) < 3:
+                continue
+            cam = cam[:4]
+            lid = lid[:4]
+            n_cam = _plane_normal(cam)
+            normals.append(n_cam)
+            items.append(dict(
+                bag=sc.get("bag", ""),
+                lidar=[[float(x) for x in p] for p in lid],
+                camera=[[float(x) for x in p] for p in cam],
+                camera_px=[[float(x) for x in p] for p in (sc.get("camera_px") or [])],
+                rmse_m=float(sc.get("rmse_m", 0.0)),
+                center_lidar=[float(x) for x in lid.mean(0)],
+                center_camera=[float(x) for x in cam.mean(0)],
+                normal_camera=[float(x) for x in n_cam],
+                normal_lidar=[float(x) for x in (R.T @ n_cam)],
+            ))
+        if len(items) < 2:
+            return jsonify(ok=False, reason="有效标定板位姿不足 2 个")
+        pairwise = []
+        for i in range(len(normals)):
+            for j in range(i + 1, len(normals)):
+                cos = float(np.clip(np.dot(normals[i], normals[j]), -1, 1))
+                a = float(np.degrees(np.arccos(cos)))
+                pairwise.append(dict(i=i, j=j, angle_deg=round(a, 2)))
+                items[i].setdefault("_angles", []).append(a)
+                items[j].setdefault("_angles", []).append(a)
+        for it in items:
+            angles = it.pop("_angles", [])
+            it["min_angle_deg"] = round(float(min(angles)), 2) if angles else None
+    except Exception as e:
+        return jsonify(ok=False, reason=f"计算板位姿失败: {e}")
+
+    quality = None
+    if os.path.exists(CFG.QUALITY_JSON):
+        try:
+            with open(CFG.QUALITY_JSON, encoding="utf-8") as f:
+                quality = json.load(f)
+        except Exception:
+            pass
+    if not quality:
+        try:
+            from calibration_quality import diagnose
+            quality = diagnose(result, n_boot=100)
+        except Exception:
+            pass
+    return jsonify(ok=True, scenes=items, pairwise=pairwise,
+                   T_cam_lidar=T.tolist(), K=result.get("K"),
+                   quality=quality, source=os.path.basename(CFG.CALIB_JSON))
+
+
 @bp.route("/api/overlay/<bag>")
 def api_overlay(bag):
     return send_from_directory(CFG.OUT_DIR, f"overlay_{bag}.png")

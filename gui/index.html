@@ -542,13 +542,14 @@
 <!-- ============ 阶段③：可视化检验 ============ -->
 <div class="stage hidden" id="stage-3">
   <div class="stage-intro">
-    检验标定质量：交互式 3D 可视化（几何校验 / RGB 彩色点云 / 相机视角）与重投影叠加图。
+    检验标定质量：质量诊断（多场景板位姿 / 视角覆盖三维可视化）、交互式 3D 可视化（几何校验 / RGB 彩色点云 / 相机视角）与重投影叠加图。
     数据随 stage ② 标定结果自动更新；若刚完成标定请刷新本页。
   </div>
   <div class="stage3">
     <div class="card">
       <div class="tabs">
         <div class="tab active" data-t="view3d" onclick="switchTab('view3d')">交互式 3D 可视化</div>
+        <div class="tab" data-t="quality" onclick="switchTab('quality')">质量诊断</div>
         <div class="tab" data-t="vizimages" onclick="switchTab('vizimages')">可视化图片输出</div>
         <div class="tab" data-t="images3" onclick="switchTab('images3')">重投影叠加图</div>
       </div>
@@ -556,6 +557,22 @@
         <div class="hint" style="margin-top:0">鼠标左键旋转 · 滚轮缩放 · 右键平移。可切换「几何校验」与「RGB 彩色点云」两种视图，并支持逐帧同步 / 累计着色与拖动叠加时间窗口。</div>
         <iframe id="view3dFrame" src="about:blank"
                 style="width:100%;height:680px;border:1px solid var(--line);border-radius:8px;background:#0f1419"></iframe>
+      </div>
+      <div id="tab-quality" class="hidden">
+        <div style="display:flex;align-items:center;gap:10px;margin:0 0 10px;flex-wrap:wrap">
+          <h2 style="font-size:14px;margin:0">视角覆盖与外参不确定度</h2>
+          <button class="secondary" onclick="loadQualityTab()" style="padding:5px 11px;font-size:12px">刷新诊断</button>
+          <span id="qualityBrief" style="font-size:11.5px;color:var(--muted)">—</span>
+        </div>
+        <div id="qualitySummary" style="font-size:12px;color:var(--muted);margin-bottom:10px">加载中…</div>
+        <iframe id="qualityFrame" src="about:blank"
+                style="width:100%;height:660px;border:1px solid var(--line);border-radius:8px;background:#0f1419"></iframe>
+        <div class="hint" style="margin-top:8px">
+          三维视图默认在<b>雷达系</b>下显示每个 bag 的标定板（四孔 + 板面法向），可切换到<b>相机系</b>；
+          颜色表示一块板与其他视角的最小法向夹角（红 &lt;15° 退化、橙 15~25°、绿 ≥25°）。
+          右上角「法向分布球」把多块板的法向归一到同一原点：聚成一束即视角退化、旋转/平移耦合。
+          打开「误差连线 ×20」可放大查看另一传感器反算点与检测点的偏差。
+        </div>
       </div>
       <div id="tab-vizimages" class="hidden">
         <div class="card">
@@ -1343,20 +1360,19 @@ async function loadResult(){
     <h3 style="font-size:13px;margin-top:16px">各场景误差</h3>
     <table><tr><th>场景</th><th>3D RMSE (mm)</th><th>像素 RMS (px)</th><th>模式</th></tr>${scenes}</table>
     <div class="hint" style="margin-top:6px">3D RMSE：雷达圆心经外参变换到相机系后的欧氏距离；像素 RMS：投影回图像后与相机检测圆心的偏差（${rp.n_pairs||r.n_pairs||0} 个圆心对）。</div>`;
-  // 质量诊断（视角覆盖 / 系统偏差 / 不确定度）
+  // 质量诊断：完整报告与三维视角覆盖放在「③ 可视化检验 → 质量诊断」tab
   try{
     const q=await fetchJsonChecked('/api/quality');
     if(q&&q.ok){
       const color=q.verdict==='good'?'var(--ok)':(q.verdict==='poor'?'#ff6b6b':'#ffb020');
-      const extra=q.issues&&q.issues.length?'<div class="hint" style="color:#ffb020;margin-top:6px">'+q.issues.join('；')+'</div>':'';
+      const vc=q.view_coverage||{}, u=q.uncertainty||{};
+      const brief='质量 <b style="color:'+color+'">'+q.verdict+'</b> · 视角夹角 '+
+        (vc.min_angle_deg!=null?vc.min_angle_deg+'°~'+vc.max_angle_deg+'°':'—')+
+        ' · σ_t='+(u.position_sigma_m!=null?(u.position_sigma_m*1000).toFixed(2)+' mm':'—')+
+        ' · σ_R='+(u.rotation_sigma_deg!=null?u.rotation_sigma_deg.toFixed(3)+'°':'—');
       $('resultBody').insertAdjacentHTML('beforeend',
-        '<h3 style="font-size:13px;margin-top:16px">质量诊断</h3>'+
-        '<div class="kpi">'+
-          '<div class="box"><div class="v" style="color:'+color+'">'+q.verdict+'</div><div class="l">综合判定</div></div>'+
-          '<div class="box"><div class="v">'+(q.view_coverage.min_angle_deg!=null?q.view_coverage.min_angle_deg+'°':'—')+'</div><div class="l">最小视角夹角</div></div>'+
-          '<div class="box"><div class="v">'+(q.residuals.bias_ratio!=null?q.residuals.bias_ratio:'—')+'</div><div class="l">残差偏差比</div></div>'+
-          '<div class="box"><div class="v">'+(q.uncertainty.position_sigma_m*1000).toFixed(2)+' mm</div><div class="l">平移不确定度 σ</div></div>'+
-        '</div>'+extra);
+        '<div class="hint" style="margin-top:12px">'+brief+'</div>'+
+        '<button class="secondary" style="margin-top:8px" onclick="gotoQualityTab()">查看质量诊断与三维视角覆盖 →</button>');
     }
   }catch(e){
     if($('resultBody')) $('resultBody').insertAdjacentHTML('beforeend',
@@ -1371,8 +1387,37 @@ async function loadResult(){
   if(ig3) ig3.innerHTML=cards||'<p style="color:#999">无叠加图，请先完成外参标定。</p>';
 }
 
-// 三组 tab 各属一个阶段，切换时只影响同组
-const TAB_GROUPS=[['intrilog','intriresult'],['log','result','images'],['view3d','vizimages','images3']];
+// 阶段③：质量诊断（指标摘要 + 内嵌三维视角覆盖）
+async function loadQualityTab(){
+  const box=$('qualitySummary'); if(!box)return;
+  box.innerHTML='<span style="color:var(--muted)">正在加载诊断报告…</span>';
+  try{
+    const q=await fetchJsonChecked('/api/quality?ts='+Date.now());
+    if(!q||!q.ok){
+      box.innerHTML='<div class="hint">'+((q&&q.reason)||'尚无诊断报告，请先完成外参标定')+'</div>';
+      $('qualityBrief').textContent='—';
+      return;
+    }
+    const vc=q.view_coverage||{}, un=q.uncertainty||{}, rs=q.residuals||{};
+    const color=q.verdict==='good'?'var(--ok)':(q.verdict==='poor'?'#dc2626':'#ffb020');
+    box.innerHTML='<div class="kpi small">'+
+      '<div class="box"><div class="v" style="color:'+color+'">'+q.verdict+'</div><div class="l">综合判定</div></div>'+
+      '<div class="box"><div class="v">'+(vc.min_angle_deg!=null?vc.min_angle_deg+'°~'+vc.max_angle_deg+'°':'—')+'</div><div class="l">视角夹角（最小~最大）</div></div>'+
+      '<div class="box"><div class="v">'+(un.position_sigma_m!=null?(un.position_sigma_m*1000).toFixed(2)+' mm':'—')+'</div><div class="l">平移不确定度 σ_t</div></div>'+
+      '<div class="box"><div class="v">'+(un.rotation_sigma_deg!=null?un.rotation_sigma_deg.toFixed(3)+'°':'—')+'</div><div class="l">旋转不确定度 σ_R</div></div>'+
+      '<div class="box"><div class="v">'+(rs.bias_ratio!=null?rs.bias_ratio:'—')+'</div><div class="l">残差偏差比</div></div>'+
+      '<div class="box"><div class="v">'+(q.n_scenes||0)+'</div><div class="l">参与场景</div></div>'+
+      '</div>'+
+      (q.issues&&q.issues.length?'<div class="hint" style="color:#92400e">'+q.issues.join('；')+'</div>':'');
+    $('qualityBrief').textContent='质量 '+q.verdict+' · '+(q.issues||[]).join('；');
+  }catch(e){
+    box.innerHTML='<div class="hint" style="color:#dc2626">质量诊断加载失败：'+e.message+'</div>';
+  }
+}
+function gotoQualityTab(){ switchStage(3); switchTab('quality'); }
+
+// 各组 tab 互不干扰：切换时只影响同组
+const TAB_GROUPS=[['intrilog','intriresult'],['log','result','images'],['view3d','quality','vizimages','images3']];
 function switchTab(t){
   const group=TAB_GROUPS.find(g=>g.includes(t))||[];
   document.querySelectorAll('.tab').forEach(x=>{
@@ -1386,6 +1431,11 @@ function switchTab(t){
     // 每次切入都重置 iframe 以拉取最新标定结果（后端按 mtime 失效缓存）
     const f=$('view3dFrame');
     f.src='/view3d?ts='+Date.now();
+  }
+  if(t==='quality'){
+    loadQualityTab();
+    const f=$('qualityFrame');
+    f.src='/quality_view?ts='+Date.now();
   }
 }
 

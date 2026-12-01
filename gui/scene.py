@@ -25,6 +25,12 @@ def roi3d_index():
     return send_from_directory(WEB_3D_DIR, "roi.html")
 
 
+@bp.route("/quality_view")
+def quality_view_index():
+    """质量诊断 3D 页：展示多 bag 标定板位姿与法向分布（供质量 tab 内嵌）。"""
+    return send_from_directory(WEB_3D_DIR, "quality.html")
+
+
 @bp.route("/vendor/<path:fn>")
 def vendor(fn):
     return send_from_directory(os.path.join(WEB_3D_DIR, "vendor"), fn)

@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>标定板视角覆盖 · 质量诊断</title>
+<style>
+  :root{--bg:#0f1419;--panel:#151d26;--line:#2a3745;--text:#e2e8f0;--muted:#94a3b8;
+        --ok:#36d07a;--warn:#ffb020;--bad:#ff5b5b;--accent:#5ea0ff}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+            font-family:"Microsoft YaHei",-apple-system,Segoe UI,sans-serif;font-size:12px}
+  #topbar{height:48px;display:flex;align-items:center;gap:10px;padding:0 14px;
+          border-bottom:1px solid var(--line);background:#111922;flex-wrap:wrap}
+  #topbar .title{font-size:13px;font-weight:700;margin-right:auto;white-space:nowrap}
+  button{background:#263244;color:#e5e7eb;border:1px solid #3d4c60;border-radius:6px;
+         padding:6px 11px;font-size:11.5px;cursor:pointer;font-family:inherit}
+  button:hover{background:#35445c}
+  button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  #main{display:flex;height:calc(100% - 48px);min-height:0}
+  #viewport{position:relative;flex:1;min-width:0;overflow:hidden}
+  #cv{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  #cv.dragging{cursor:grabbing}
+  #overlay{position:absolute;left:12px;top:10px;pointer-events:none;font-size:11px;
+           color:#cbd5e1;text-shadow:0 1px 3px #000;line-height:1.7}
+  #overlay b{color:#fff}
+  #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+           background:rgba(15,20,25,.88);color:#cbd5e1;font-size:13px;z-index:5;text-align:center;padding:20px}
+  #warn{position:absolute;left:12px;bottom:10px;max-width:70%;background:rgba(69,38,12,.92);
+        border-left:3px solid var(--warn);color:#ffd9a0;padding:8px 11px;border-radius:4px;
+        font-size:11px;line-height:1.6;display:none;z-index:4}
+  #panel{width:296px;flex:none;border-left:1px solid var(--line);background:var(--panel);
+         overflow-y:auto;padding:14px}
+  #panel::-webkit-scrollbar{width:8px}
+  #panel::-webkit-scrollbar-thumb{background:#3d4c60;border-radius:4px}
+  .sect{margin-bottom:16px}
+  .sect h3{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);
+           margin:0 0 8px;border-bottom:1px solid var(--line);padding-bottom:5px}
+  #verdict{font-size:26px;font-weight:800;letter-spacing:.04em}
+  #verdictSub{color:var(--muted);font-size:11px;margin-top:3px}
+  .kpis{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .kpi{background:#1b2531;border:1px solid var(--line);border-radius:7px;padding:8px 9px}
+  .kpi .v{font-size:15px;font-weight:700;font-family:Consolas,monospace}
+  .kpi .l{font-size:10px;color:var(--muted);margin-top:2px}
+  .issue{background:rgba(255,176,32,.09);border-left:3px solid var(--warn);color:#ffd9a0;
+         padding:6px 9px;border-radius:4px;margin-bottom:5px;line-height:1.5}
+  .hint{color:var(--muted);line-height:1.65;font-size:11px}
+  .leg{display:flex;align-items:center;gap:7px;margin:5px 0;color:#cbd5e1}
+  .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+  .scene{display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid var(--line);
+         border-radius:6px;margin-bottom:5px;cursor:pointer;background:#1b2531}
+  .scene:hover{border-color:var(--accent)}
+  .scene.sel{border-color:var(--accent);background:#1e3050}
+  .scene .nm{font-family:Consolas,monospace;flex:1;min-width:0;overflow:hidden;
+             text-overflow:ellipsis;white-space:nowrap}
+  .scene .ag{font-family:Consolas,monospace;color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:10.5px;font-family:Consolas,monospace}
+  th,td{border-bottom:1px solid var(--line);padding:3px 4px;text-align:right}
+  th:first-child,td:first-child{text-align:left}
+  details summary{cursor:pointer;color:var(--muted);font-size:11px}
+  @media(max-width:960px){#panel{width:250px}}
+</style>
+</head>
+<body>
+<div id="topbar">
+  <div class="title">标定板视角覆盖 · 质量诊断</div>
+  <button id="btnLidar" class="on" onclick="setView('lidar')">雷达系</button>
+  <button id="btnCamera" onclick="setView('camera')">相机系</button>
+  <button id="btnNormals" class="on" onclick="toggle('normals')">法向箭头</button>
+  <button id="btnSphere" class="on" onclick="toggle('sphere')">法向分布球</button>
+  <button id="btnErrors" onclick="toggle('errors')">误差连线 ×20</button>
+  <button id="btnFrustum" class="on" onclick="toggle('frustum')">传感器视锥</button>
+  <button id="btnPlane" onclick="cyclePlane()" style="display:none">俯视 XY</button>
+  <button onclick="resetCamera()">重置视角</button>
+</div>
+<div id="main">
+  <div id="viewport">
+    <canvas id="cv"></canvas>
+    <div id="overlay"></div>
+    <div id="warn"></div>
+    <div id="loading">加载质量诊断数据…</div>
+  </div>
+  <aside id="panel">
+    <div class="sect">
+      <h3>综合判定</h3>
+      <div id="verdict">—</div>
+      <div id="verdictSub"></div>
+    </div>
+    <div class="sect">
+      <h3>关键指标</h3>
+      <div class="kpis" id="kpis"></div>
+    </div>
+    <div class="sect" id="issueSect" style="display:none">
+      <h3>问题与建议</h3>
+      <div id="issues"></div>
+    </div>
+    <div class="sect">
+      <h3>图例</h3>
+      <div class="leg"><i class="dot" style="background:#ff5b5b"></i>红：与其他视角最小夹角 &lt; 15°（退化）</div>
+      <div class="leg"><i class="dot" style="background:#ffb020"></i>橙：15° ~ 25°（偏集中）</div>
+      <div class="leg"><i class="dot" style="background:#36d07a"></i>绿：≥ 25°（视角差异充足）</div>
+      <div class="leg"><b style="color:#a5b4fc">箭头</b>：板面法向，越聚成一束越容易退化</div>
+      <div class="leg"><b style="color:#fff">白线</b>：另一传感器反算点与检测点的偏差（放大 20 倍）</div>
+    </div>
+    <div class="sect">
+      <h3>场景（点击定位）</h3>
+      <div id="scenes"></div>
+    </div>
+    <div class="sect">
+      <h3>法向夹角矩阵</h3>
+      <details><summary>展开 pairwise 夹角</summary><div id="pairwise" style="margin-top:8px"></div></details>
+    </div>
+    <div class="sect hint">
+      视角法向过于集中时，旋转和平移参数强耦合：即使 RMSE 很小，外参也可能退化和不稳定。
+      补采时让标定板朝向明显不同（建议两两法向夹角 &gt; 25°），再重新标定。
+    </div>
+  </aside>
+</div>
+
+<script src="/vendor/three.min.js"></script>
+<script src="/vendor/OrbitControls.js"></script>
+<script>
+// ---------- 渲染后端：优先 Three.js，无 WebGL 时回退 Canvas 2D ----------
+const cv=document.getElementById('cv');
+let NO_GL=false, fallbackReason='', renderer=null, scene=null, camera=null, controls=null;
+let DATA=null, curView='lidar', selectedIdx=-1;
+let OPT={normals:true, sphere:true, errors:false, frustum:true};
+let groups={}, boardMeshes=[], baseCenter=[0,0,0], baseSpan=1;
+let plane2d='xy', pan2d=[0,0], scale2d=1, center2d=[0,0], drag2d=null;
+
+function initRender(){
+  try{
+    const probe=document.createElement('canvas');
+    if(!(probe.getContext('webgl2')||probe.getContext('webgl')||probe.getContext('experimental-webgl')))
+      throw new Error('当前浏览器未提供 WebGL 上下文');
+    if(typeof THREE==='undefined'||!THREE.WebGLRenderer||!THREE.OrbitControls)
+      throw new Error('Three.js 静态资源未加载');
+    renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+    renderer.setClearColor(0x0f1419,1);
+    scene=new THREE.Scene();
+    camera=new THREE.PerspectiveCamera(50,1,0.01,2000);
+    controls=new THREE.OrbitControls(camera,cv);
+    controls.enableDamping=true; controls.dampingFactor=0.08;
+    const grid=new THREE.GridHelper(20,20,0x30404d,0x22303b);
+    grid.position.y=-0.01; scene.add(grid);
+    groups.root=new THREE.Group(); scene.add(groups.root);
+    window.addEventListener('resize',resize);
+    resize();
+    (function loop(){requestAnimationFrame(loop); if(!NO_GL){controls.update();renderer.render(scene,camera);}})();
+  }catch(e){
+    NO_GL=true; fallbackReason=e.message;
+    console.warn('WebGL 初始化失败，回退 2D:',e);
+    cv.style.display='none';
+    document.getElementById('btnPlane').style.display='';
+    const w=document.getElementById('warn');
+    w.style.display='block';
+    w.innerHTML='<b>已切换到 2D 正交投影</b>（'+fallbackReason+'）：仍可查看多场景板位姿与法向夹角；可拖动平移、滚轮缩放、切换俯视/侧视。';
+    const c2=document.createElement('canvas');
+    c2.style.cssText='width:100%;height:100%;display:block;touch-action:none;cursor:grab';
+    cv.parentNode.insertBefore(c2,cv.nextSibling);
+    c2.addEventListener('mousedown',e=>{drag2d={x:e.clientX,y:e.clientY};c2.style.cursor='grabbing'});
+    window.addEventListener('mouseup',()=>{drag2d=null;c2.style.cursor='grab'});
+    c2.addEventListener('mousemove',e=>{
+      if(!drag2d||!DATA)return;
+      pan2d[0]+=(e.clientX-drag2d.x)/scale2d; pan2d[1]+=(e.clientY-drag2d.y)/scale2d;
+      drag2d={x:e.clientX,y:e.clientY}; draw2d(c2);
+    });
+    c2.addEventListener('wheel',e=>{
+      e.preventDefault(); if(!DATA)return;
+      scale2d*=e.deltaY>0?0.9:1.1; draw2d(c2);
+    },{passive:false});
+    window.addEventListener('resize',()=>resize2d(c2));
+  }
+}
+function resize(){
+  if(NO_GL||!renderer)return;
+  const box=cv.parentNode.getBoundingClientRect();
+  cv.width=Math.max(1,box.width); cv.height=Math.max(1,box.height);
+  renderer.setSize(box.width,box.height,false);
+  camera.aspect=box.width/box.height; camera.updateProjectionMatrix();
+}
+function resize2d(c2){
+  const box=cv.parentNode.getBoundingClientRect();
+  const dpr=Math.min(window.devicePixelRatio,2);
+  c2.width=Math.max(1,box.width*dpr); c2.height=Math.max(1,box.height*dpr);
+  c2.style.width=box.width+'px'; c2.style.height=box.height+'px';
+  c2._dpr=dpr; draw2d(c2);
+}
+function cyclePlane(){
+  plane2d=(plane2d==='xy'?'xz':'xy');
+  document.getElementById('btnPlane').textContent=plane2d==='xy'?'俯视 XY':'侧视 XZ';
+  fit2d();
+  const c2=cv.nextElementSibling; if(c2&&c2.tagName==='CANVAS')draw2d(c2);
+}
+
+// ---------- 数据 ----------
+function txt(d){return d.error||d.reason||'未知错误'}
+async function load(){
+  try{
+    const res=await fetch('/api/quality_poses?ts='+Date.now());
+    const ct=res.headers.get('content-type')||'';
+    if(!res.ok||!ct.includes('application/json'))
+      throw new Error('接口返回 HTTP '+res.status+'（非 JSON）。GUI 服务可能是旧版本，请完全退出后重启服务。');
+    const d=await res.json();
+    if(!d.ok) throw new Error(txt(d));
+    DATA=d;
+    fillPanel(d);
+    build();
+    document.getElementById('loading').style.display='none';
+  }catch(e){
+    document.getElementById('loading').innerHTML='<b>质量诊断数据加载失败</b><br>'+e.message;
+  }
+}
+function colorOf(ang){
+  if(ang==null)return 0x94a3b8;
+  return ang<15?0xff5b5b:(ang<25?0xffb020:0x36d07a);
+}
+function cssColor(ang){return '#'+colorOf(ang).toString(16).padStart(6,'0')}
+function sub(bag){return (bag||'').slice(-8)}
+function fillPanel(d){
+  const q=d.quality||{};
+  const vd=q.verdict||'—';
+  const col=vd==='good'?'var(--ok)':(vd==='poor'?'var(--bad)':'var(--warn)');
+  document.getElementById('verdict').innerHTML='<span style="color:'+col+'">'+vd.toUpperCase()+'</span>';
+  document.getElementById('verdictSub').textContent=d.scenes.length+' 个场景 · '+
+    (q.n_pairs||0)+' 对圆心 · 数据源 '+d.source;
+  const vc=q.view_coverage||{}, un=q.uncertainty||{}, rs=q.residuals||{};
+  const ang=(vc.min_angle_deg!=null?vc.min_angle_deg+'° ~ '+vc.max_angle_deg+'°':'—');
+  const kpis=[
+    ['视角夹角',ang,'最小 ~ 最大'],
+    ['各向同性',vc.isotropy!=null?vc.isotropy:'—','越接近 1 越均匀'],
+    ['σ 平移',un.position_sigma_m!=null?(un.position_sigma_m*1000).toFixed(2)+' mm':'—','bootstrap'],
+    ['σ 旋转',un.rotation_sigma_deg!=null?un.rotation_sigma_deg.toFixed(3)+'°':'—','bootstrap'],
+    ['残差偏差比',rs.bias_ratio!=null?rs.bias_ratio:'—','> 3 提示系统偏差'],
+    ['联合 RMS',rs.global_rms_m!=null?(rs.global_rms_m*1000).toFixed(2)+' mm':'—','3D 欧氏'],
+  ];
+  document.getElementById('kpis').innerHTML=kpis.map(k=>
+    '<div class="kpi"><div class="v">'+k[1]+'</div><div class="l">'+k[0]+' · '+k[2]+'</div></div>').join('');
+  const issues=q.issues||[];
+  document.getElementById('issueSect').style.display=issues.length?'':'none';
+  document.getElementById('issues').innerHTML=issues.map(x=>'<div class="issue">'+x+'</div>').join('');
+  document.getElementById('scenes').innerHTML=d.scenes.map((s,i)=>{
+    const c=cssColor(s.min_angle_deg);
+    return '<div class="scene" data-i="'+i+'" onclick="selectScene('+i+')">'+
+      '<i class="dot" style="background:'+c+'"></i><span class="nm">'+sub(s.bag)+'</span>'+
+      '<span class="ag">'+(s.min_angle_deg!=null?s.min_angle_deg+'°':'—')+'</span></div>';
+  }).join('');
+  const p=d.pairwise||[];
+  document.getElementById('pairwise').innerHTML='<table><tr><th>对</th><th>夹角</th></tr>'+
+    p.map(x=>'<tr><td>'+x.i+'–'+x.j+'</td><td>'+x.angle_deg+'°</td></tr>').join('')+'</table>';
+}
+function selectScene(i){
+  selectedIdx=(selectedIdx===i?-1:i);
+  document.querySelectorAll('.scene').forEach(x=>x.classList.toggle('sel',+x.dataset.i===selectedIdx));
+  build();
+  if(!NO_GL&&selectedIdx>=0){
+    const p=DATA.scenes[selectedIdx].center_lidar;
+    const c=curView==='lidar'?p:toCamera(p);
+    controls.target.set(c[0],c[1],c[2]);
+  }
+}
+
+// ---------- 坐标变换 ----------
+function Tmat(){return DATA.T_cam_lidar}
+function mv(M,v){return [M[0][0]*v[0]+M[0][1]*v[1]+M[0][2]*v[2],
+                         M[1][0]*v[0]+M[1][1]*v[1]+M[1][2]*v[2],
+                         M[2][0]*v[0]+M[2][1]*v[1]+M[2][2]*v[2]]}
+function vt(M,v){return [M[0][0]*v[0]+M[1][0]*v[1]+M[2][0]*v[2],
+                         M[0][1]*v[0]+M[1][1]*v[1]+M[2][1]*v[2],
+                         M[0][2]*v[0]+M[1][2]*v[1]+M[2][2]*v[2]]}
+function trans(M,v){const a=mv(M,v);return [a[0]+M[0][3],a[1]+M[1][3],a[2]+M[2][3]]}
+function invTrans(M,v){const a=[v[0]-M[0][3],v[1]-M[1][3],v[2]-M[2][3]];return vt(M,a)}
+function camOriginLidar(){const M=Tmat();return vt(M,[M[0][3],M[1][3],M[2][3]]).map(x=>-x)}
+function radarOriginCamera(){const M=Tmat();return [M[0][3],M[1][3],M[2][3]]}
+function toLidar(p){return invTrans(Tmat(),p)}
+function toCamera(p){return trans(Tmat(),p)}
+function viewPoint(p,from){
+  if(curView==='lidar')return from==='camera'?toLidar(p):p;
+  return from==='lidar'?toCamera(p):p;
+}
+function viewNormal(n){
+  return curView==='lidar'?vt(Tmat(),n):n;
+}
+function viewOrigin(){
+  return curView==='lidar'?camOriginLidar():radarOriginCamera();
+}
+
+// ---------- Three.js 构建 ----------
+function disposeGroup(g){
+  if(!g)return;
+  g.traverse(o=>{
+    if(o.geometry)o.geometry.dispose();
+    if(o.material){
+      const ms=Array.isArray(o.material)?o.material:[o.material];
+      ms.forEach(m=>{if(m.map)m.map.dispose();m.dispose()});
+    }
+  });
+  while(g.children.length)g.remove(g.children[0]);
+}
+function labelSprite(text,color,scale){
+  const c=document.createElement('canvas');c.width=256;c.height=64;
+  const x=c.getContext('2d');
+  x.fillStyle='rgba(8,12,18,.76)';x.fillRect(0,0,256,64);
+  x.strokeStyle=color;x.lineWidth=3;x.strokeRect(2,2,252,60);
+  x.font='bold 29px Consolas,monospace';x.fillStyle='#fff';
+  x.textAlign='center';x.textBaseline='middle';x.fillText(text,128,34);
+  const tex=new THREE.CanvasTexture(c);
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
+  s.scale.set(scale,scale/4,1);
+  return s;
+}
+function lineSeg(pts,color,op){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pts.flat()),3));
+  return new THREE.Line(g,new THREE.LineBasicMaterial({color,transparent:true,opacity:op}));
+}
+function axes(origin,len){
+  const g=new THREE.Group();
+  const dirs=[[1,0,0,0xff5b5b],[0,1,0,0x36d07a],[0,0,1,0x5ea0ff]];
+  dirs.forEach(d=>g.add(new THREE.ArrowHelper(new THREE.Vector3(d[0],d[1],d[2]),
+    new THREE.Vector3(...origin),len,d[3],len*0.20,len*0.09)));
+  return g;
+}
+function frustum(){
+  const g=new THREE.Group();
+  if(curView==='camera'){
+    // 相机系下原点是相机，另一侧只画雷达坐标系（雷达 FOV 不由相机内参定义）
+    const Co=radarOriginCamera();
+    g.add(axes(Co,baseSpan*0.28));
+    const lr=labelSprite('RADAR','#5ea0ff',baseSpan*0.34);
+    lr.position.set(Co[0],Co[1]+baseSpan*0.12,Co[2]);g.add(lr);
+    return g;
+  }
+  const K=DATA.K||[[600,0,320],[0,600,240],[0,0,1]];
+  const C=camOriginLidar();
+  const dist=Math.hypot(C[0]-baseCenter[0],C[1]-baseCenter[1],C[2]-baseCenter[2])||1;
+  const fx=K[0][0]||600, fy=K[1][1]||600, cx=K[0][2]||320, cy=K[1][2]||240;
+  const s=dist*0.9;
+  const corners=[[-cx/fx,-cy/fy,1],[cx/fx,-cy/fy,1],[cx/fx,cy/fy,1],[-cx/fx,cy/fy,1]]
+    .map(p=>[p[0]*s,p[1]*s,p[2]*s]);
+  const world=corners.map(p=>trans(Tmat(),p));
+  const lines=[];
+  for(let i=0;i<4;i++)lines.push(C,world[i]);
+  for(let i=0;i<4;i++)lines.push(world[i],world[(i+1)%4]);
+  g.add(lineSeg(lines,0x5ea0ff,0.55));
+  g.add(axes(C,baseSpan*0.28));
+  const l=labelSprite('CAMERA','#5ea0ff',baseSpan*0.34);
+  l.position.set(C[0],C[1]+baseSpan*0.12,C[2]);g.add(l);
+  return g;
+}
+function normalSphere(){
+  const g=new THREE.Group();
+  const c=[baseCenter[0],baseCenter[1]+baseSpan*0.95,baseCenter[2]];
+  const r=baseSpan*0.22;
+  const sph=new THREE.Mesh(new THREE.SphereGeometry(r,20,14),
+    new THREE.MeshBasicMaterial({color:0x526277,wireframe:true,transparent:true,opacity:0.28}));
+  sph.position.set(...c);g.add(sph);
+  DATA.scenes.forEach((s,i)=>{
+    const n=viewNormal(s.normal_camera), col=colorOf(s.min_angle_deg);
+    const end=[c[0]+n[0]*r,c[1]+n[1]*r,c[2]+n[2]*r];
+    g.add(new THREE.ArrowHelper(new THREE.Vector3(...n),new THREE.Vector3(...c),r,col,r*0.18,r*0.08));
+    const dot=new THREE.Mesh(new THREE.SphereGeometry(r*0.055,10,8),
+      new THREE.MeshBasicMaterial({color:col}));
+    dot.position.set(...end);g.add(dot);
+  });
+  const l=labelSprite('BOARD NORMALS','#94a3b8',baseSpan*0.42);
+  l.position.set(c[0],c[1]+r*1.45,c[2]);g.add(l);
+  return g;
+}
+function build(){
+  if(!DATA)return;
+  if(NO_GL){fit2d();draw2d(cv.nextElementSibling);return;}
+  disposeGroup(groups.root);boardMeshes=[];
+  const all=[];
+  DATA.scenes.forEach(s=>{
+    s.lidar.forEach(p=>all.push(viewPoint(p,'lidar')));
+    s.camera.forEach(p=>all.push(viewPoint(p,'camera')));
+  });
+  all.push(viewOrigin());
+  const mn=[0,1,2].map(i=>Math.min(...all.map(p=>p[i])));
+  const mx=[0,1,2].map(i=>Math.max(...all.map(p=>p[i])));
+  baseCenter=[0,1,2].map(i=>(mn[i]+mx[i])/2);
+  baseSpan=Math.max(1e-3,Math.max(...[0,1,2].map(i=>mx[i]-mn[i])));
+  groups.root.add(new THREE.GridHelper(baseSpan*1.6,16,0x30404d,0x22303b));
+
+  DATA.scenes.forEach((s,i)=>{
+    const pts=s.lidar.map(p=>viewPoint(p,'lidar'));
+    const col=colorOf(s.min_angle_deg);
+    const dim=(selectedIdx>=0&&selectedIdx!==i);
+    const geo=new THREE.BufferGeometry();
+    const pos=[];[0,1,2,0,2,3].forEach(k=>pos.push(...pts[k]));
+    geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pos),3));
+    geo.computeVertexNormals();
+    const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:col,
+      transparent:true,opacity:dim?0.05:0.18,side:THREE.DoubleSide,depthWrite:false}));
+    groups.root.add(mesh);boardMeshes.push(mesh);
+    groups.root.add(lineSeg([pts[0],pts[1],pts[2],pts[3],pts[0]],col,dim?0.3:0.95));
+    const sr=baseSpan*0.012;
+    pts.forEach(p=>{
+      const dot=new THREE.Mesh(new THREE.SphereGeometry(sr,12,8),
+        new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:dim?0.35:1}));
+      dot.position.set(...p);groups.root.add(dot);
+    });
+    const c=[0,1,2].map(k=>pts.reduce((a,p)=>a+p[k],0)/pts.length);
+    if(OPT.normals){
+      const n=viewNormal(s.normal_camera);
+      groups.root.add(new THREE.ArrowHelper(new THREE.Vector3(...n),new THREE.Vector3(...c),
+        baseSpan*0.34,col,baseSpan*0.09,baseSpan*0.04));
+    }
+    const lab=labelSprite(sub(s.bag)+' '+(s.min_angle_deg!=null?s.min_angle_deg+'°':''),
+      '#'+col.toString(16).padStart(6,'0'),baseSpan*0.38);
+    lab.position.set(c[0],c[1]+baseSpan*0.07,c[2]);groups.root.add(lab);
+    if(OPT.errors){
+      // 另一传感器反算点 - 当前检测点，放大 20 倍显示
+      const segs=[];
+      const other=(curView==='lidar')
+        ? s.camera.map(p=>toLidar(p))
+        : s.lidar.map(p=>toCamera(p));
+      for(let k=0;k<Math.min(pts.length,other.length);k++){
+        segs.push(pts[k],[0,1,2].map(j=>pts[k][j]+(other[k][j]-pts[k][j])*20));
+      }
+      groups.root.add(lineSeg(segs,0xffffff,0.8));
+    }
+  });
+  if(OPT.frustum)groups.root.add(frustum());
+  if(OPT.sphere)groups.root.add(normalSphere());
+  updateOverlay();
+}
+function updateOverlay(){
+  if(!DATA)return;
+  const vc=(DATA.quality||{}).view_coverage||{};
+  document.getElementById('overlay').innerHTML=
+    '<b>'+(curView==='lidar'?'雷达系 LiDAR frame':'相机系 Camera frame')+'</b> · '+
+    DATA.scenes.length+' 块标定板<br>'+
+    '视角夹角 '+(vc.min_angle_deg!=null?vc.min_angle_deg+'° ~ '+vc.max_angle_deg+'°':'—')+
+    ' · 颜色 = 与其他视角的最小夹角';
+}
+function resetCamera(){
+  if(NO_GL){fit2d();draw2d(cv.nextElementSibling);return;}
+  if(!DATA)return;
+  camera.position.set(baseCenter[0]+baseSpan*1.4,baseCenter[1]+baseSpan*1.0,baseCenter[2]+baseSpan*1.7);
+  controls.target.set(...baseCenter);controls.update();
+}
+function setView(v){
+  curView=v;
+  document.getElementById('btnLidar').classList.toggle('on',v==='lidar');
+  document.getElementById('btnCamera').classList.toggle('on',v==='camera');
+  build();
+}
+function toggle(k){
+  OPT[k]=!OPT[k];
+  const id={normals:'btnNormals',sphere:'btnSphere',errors:'btnErrors',frustum:'btnFrustum'}[k];
+  document.getElementById(id).classList.toggle('on',OPT[k]);
+  build();
+}
+
+// ---------- Canvas 2D 回退（正交投影，数据与 3D 共用） ----------
+function fit2d(){
+  if(!DATA)return;
+  const pts=[];
+  DATA.scenes.forEach(s=>{
+    ['lidar','camera'].forEach(src=>s[src].forEach(p=>{
+      const q=viewPoint(p,src);
+      pts.push(plane2d==='xy'?[q[0],q[1]]:[q[0],q[2]]);
+    }));
+  });
+  const mn=[Math.min(...pts.map(p=>p[0])),Math.min(...pts.map(p=>p[1]))];
+  const mx=[Math.max(...pts.map(p=>p[0])),Math.max(...pts.map(p=>p[1]))];
+  center2d=[(mn[0]+mx[0])/2,(mn[1]+mx[1])/2];pan2d=[0,0];
+  const c2=cv.nextElementSibling;
+  const W=c2?(c2.width/(c2._dpr||1)):800,H=c2?(c2.height/(c2._dpr||1)):600;
+  baseSpan=Math.max(1e-3,mx[0]-mn[0],mx[1]-mn[1]);
+  scale2d=Math.min(W,H)*0.78/baseSpan;
+}
+function draw2d(c2){
+  if(!c2||!DATA)return;
+  const dpr=c2._dpr||1, W=c2.width/dpr, H=c2.height/dpr;
+  const x=c2.getContext('2d');
+  x.setTransform(dpr,0,0,dpr,0,0);
+  x.fillStyle='#0f1419';x.fillRect(0,0,W,H);
+  const pr=p=>{
+    const q=plane2d==='xy'?[p[0],p[1]]:[p[0],p[2]];
+    return [W/2+(q[0]-center2d[0]+pan2d[0])*scale2d,
+            H/2-(q[1]-center2d[1]-pan2d[1])*scale2d];
+  };
+  // 网格
+  x.strokeStyle='#22303b';x.lineWidth=1;
+  for(let i=0;i<12;i++){
+    const gx=W*i/11,gy=H*i/11;
+    x.beginPath();x.moveTo(gx,0);x.lineTo(gx,H);x.stroke();
+    x.beginPath();x.moveTo(0,gy);x.lineTo(W,gy);x.stroke();
+  }
+  DATA.scenes.forEach((s,i)=>{
+    const pts=s.lidar.map(p=>viewPoint(p,'lidar'));
+    const col='#'+colorOf(s.min_angle_deg).toString(16).padStart(6,'0');
+    const dim=(selectedIdx>=0&&selectedIdx!==i);
+    x.globalAlpha=dim?0.3:1;
+    x.strokeStyle=col;x.fillStyle=col+'33';x.lineWidth=2;
+    x.beginPath();pts.forEach((p,k)=>{const a=pr(p);k?x.lineTo(a[0],a[1]):x.moveTo(a[0],a[1])});
+    x.closePath();x.fill();x.stroke();
+    pts.forEach(p=>{const a=pr(p);x.beginPath();x.arc(a[0],a[1],4,0,7);x.fillStyle=col;x.fill()});
+    const c=[0,1,2].map(k=>pts.reduce((s,p)=>s+p[k],0)/pts.length);
+    const a=pr(c),n=viewNormal(s.normal_camera);
+    if(OPT.normals){
+      const L=baseSpan*0.34;
+      const end=plane2d==='xy'?[c[0]+n[0]*L,c[1]+n[1]*L]:[c[0]+n[0]*L,c[2]+n[2]*L];
+      const b=pr([end[0],0,end[1]]);
+      x.strokeStyle='#a5b4fc';x.lineWidth=2;x.beginPath();x.moveTo(a[0],a[1]);x.lineTo(b[0],b[1]);x.stroke();
+      x.fillStyle='#a5b4fc';x.beginPath();x.arc(b[0],b[1],3,0,7);x.fill();
+    }
+    x.fillStyle='#fff';x.font='11px Consolas';x.fillText(sub(s.bag)+' '+
+      (s.min_angle_deg!=null?s.min_angle_deg+'°':''),a[0]+7,a[1]-7);
+    x.globalAlpha=1;
+  });
+  // 法向分布小图
+  if(OPT.sphere){
+    const cx=W-62,cy=62,r=42;
+    x.strokeStyle='#526277';x.lineWidth=1;x.beginPath();x.arc(cx,cy,r,0,7);x.stroke();
+    DATA.scenes.forEach(s=>{
+      const n=viewNormal(s.normal_camera);
+      const q=plane2d==='xy'?[n[0],n[1]]:[n[0],n[2]];
+      x.fillStyle='#'+colorOf(s.min_angle_deg).toString(16).padStart(6,'0');
+      x.beginPath();x.arc(cx+q[0]*r*0.9,cy-q[1]*r*0.9,4,0,7);x.fill();
+    });
+    x.fillStyle='#94a3b8';x.font='10px sans-serif';x.fillText('NORMALS',cx-24,cy+r+14);
+  }
+  updateOverlay();
+}
+
+initRender();
+load();
+</script>
+</body>
+</html>

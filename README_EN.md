@@ -139,7 +139,7 @@ The GUI top bar is the full pipeline, executed left to right:
 | **0 Acquisition** | stage 0 | Discover ROS 2 topics; record a bag with required image/cloud topics (plus optional topics, camera_info, tf); collect checkerboard images from a live topic, a bag or an image folder. Calls `scripts/record_bag.py` and `scripts/collect_calib_img.py` in the background with live logs, then refreshes bag/image sources for later stages. |
 | **1 Intrinsics** | stage 1 | Set the bag root (shared with stage 2, persisted); detect checkerboard corners and run Zhang calibration to obtain K/D from **several rosbag2 files or an image folder**; switch between manual count and automatic outlier rejection; save to `config/intrinsics.json`; "Apply to extrinsic calibration" fills stage 2 and persists. |
 | **2 Extrinsics** | stage 2 | Bag root shared with stage 1 (same field on this page); select bags → **confirm topics** (scan actual topics, confirm/adjust image and cloud topics, "use recommended" available) → "Auto-extract config" → "Extract data" → (optional) **LiDAR ROI confirmation** → "Start calibration" → read the extrinsic matrix, RMSE and overlays. Topic scanning starts automatically on entry; topics are validated before extraction and a mismatch lists candidates and blocks the run. Extraction logs show topics/frame counts per bag plus an "N/M succeeded" summary and refresh the "extracted" badge (any of sampled images, accumulated cloud, or frame-sync data counts). |
-| **3 Validation** | stage 3 | Interactive 3D (geometry check / RGB point cloud / camera view / frame-synchronized view / adjustable time window) plus **static image output** (2×2 composite with low-intensity filtered RGB mapping) and reprojection overlays. |
+| **3 Validation** | stage 3 | **Quality diagnostics** (3D view of board poses across bags: LiDAR/camera frames, normal-density sphere, error lines) plus interactive 3D (geometry check / RGB point cloud / camera view / frame-synchronized view / adjustable time window), **static image output** (2×2 composite with low-intensity filtered RGB mapping) and reprojection overlays. |
 
 Stage 2 begins with a shared "Data preparation · Select Bag Scene" card to set the bag root,
 confirm topics and extract data. The **Method A / Method B** tabs then switch between
@@ -452,7 +452,7 @@ offline_calib_ros2/
 │   ├── scene.py             # 3D pages and /api/scene
 │   ├── viz_report.py        # stage 3 static image generation and APIs
 │   └── state.py             # shared constants, job state, configuration sync
-├── web_3d/                  # index.html (visualization) / roi.html (hole ROI) / chessboard_pick.html (method B) + vendor/
+├── web_3d/                  # index.html (visualization) / quality.html (quality pose view) / roi.html (hole ROI) / chessboard_pick.html (method B) + vendor/
 ├── run_all.py               # one-command CLI (delegates to calibration_pipeline)
 ├── calibration_pipeline.py  # shared GUI/CLI flow: scene resolution, config application, calibration, overlays
 ├── calibration_quality.py   # quality diagnostics: coverage, bias, bootstrap uncertainty
@@ -495,8 +495,21 @@ a summary) with three groups of metrics:
 - **Extrinsic uncertainty**: bootstrap standard deviations of translation and rotation;
   warnings above 10 mm or 1°.
 
-The overall verdict is `good` / `warning` / `poor`. The CLI prints a summary and the GUI
-shows it in the "Extrinsic result" card.
+The overall verdict is `good` / `warning` / `poor`. The CLI prints a summary; the GUI shows
+a one-line brief in the "Extrinsic result" card and the full report in the
+**Validation → Quality diagnostics** tab.
+
+That tab embeds a 3D scene fed by `/api/quality_poses`, showing each bag's board pose:
+
+- **LiDAR / camera frame toggle**: camera-frame normals match the report; LiDAR-frame normals
+  are rotated by `R_cam_lidarᵀ`, so pairwise angles are identical in both views.
+- **Color** encodes each board's minimum angle to any other view (red &lt;15° degenerate,
+  amber 15–25°, green ≥25°).
+- The **normal-density sphere** places all normals at one origin — a tight bundle means
+  degenerate coverage. "Error lines ×20" magnifies the discrepancy between each detected
+  center and the point back-projected from the other sensor.
+- Without WebGL it falls back to a Canvas 2D orthographic projection (top XY / side XZ);
+  metrics, scene list and angle table remain usable.
 
 ## Live colorized point-cloud node
 
