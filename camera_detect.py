@@ -97,6 +97,77 @@ def detect(image_path, K=K_BAG, D=D_BAG, marker_size=MARKER_SIZE,
                 n_markers=len(obj_pts) // 4)
 
 
+def _order_rms_from_detections(detections, K, D, marker_size,
+                               dw_qr, dh_qr):
+    """纯计算：枚举每个 detections 中 4 个 ID 的排列并解 PnP 评分。
+
+    detections: list[dict[int, ndarray(4,2)]]，每幅图一组 {marker_id: 4 个角点像素}。
+    返回 (order_rms, per_best, all_ids)。拆出此函数是为了让核心算法可脱离图像
+    检测单测（合成角点即可验证枚举与评分逻辑）。
+    """
+    import itertools
+    board_corners, _ = board_geometry(marker_size, dw_qr, dh_qr)
+    obj = np.vstack([board_corners[i].astype(np.float64) for i in range(4)])
+    K = np.asarray(K, float)
+    D = np.asarray(D, float)
+    order_rms = {}
+    per_best = []
+    all_ids = set()
+    for det in detections:
+        ids4 = [int(x) for x in det.keys()]
+        if len(ids4) < 4:
+            continue
+        all_ids.update(ids4)
+        best = None
+        for order in itertools.permutations(ids4, 4):
+            ip = np.vstack([np.asarray(det[b], float).reshape(4, 2)
+                            for b in order])
+            ok, rvec, tvec = cv2.solvePnP(obj, ip, K, D,
+                                          flags=cv2.SOLVEPNP_ITERATIVE)
+            if not ok:
+                continue
+            proj, _ = cv2.projectPoints(obj, rvec, tvec, K, D)
+            rms = float(np.sqrt(np.mean((proj.reshape(-1, 2) - ip) ** 2)))
+            order_rms.setdefault(order, []).append(rms)
+            if best is None or rms < best[1]:
+                best = (order, rms)
+        if best:
+            per_best.append(best)
+    return order_rms, per_best, all_ids
+
+
+def rank_id_orders(detections, K=K_BAG, D=D_BAG, marker_size=MARKER_SIZE,
+                   dw_qr=DELTA_WIDTH_QR, dh_qr=DELTA_HEIGHT_QR):
+    """对已检测的角点分组按排列评分，返回最优 ID 顺序与置信度。
+
+    detections: list[dict[int, ndarray(4,2)]]。与 auto_detect_id_order 的
+    差异仅在输入是角点而非图像路径，便于单元测试与复用。
+    """
+    order_rms, per_best, all_ids = _order_rms_from_detections(
+        detections, K, D, marker_size, dw_qr, dh_qr)
+    if not order_rms:
+        return {"ok": False, "reason": "未检测到 4 个 ArUco marker",
+                "detected_ids": sorted(all_ids) or None,
+                "n_images": 0, "per_image": []}
+    scored = sorted((float(np.mean(v)), k) for k, v in order_rms.items())
+    best_rms, best_order = scored[0]
+    second_rms = scored[1][0] if len(scored) > 1 else float("inf")
+    confident = bool(best_rms < 1.0 and second_rms > 3.0 * best_rms)
+    return {
+        "ok": True, "order": list(best_order),
+        "rms": round(best_rms, 3),
+        "second_rms": round(second_rms, 3) if np.isfinite(second_rms) else None,
+        "ratio": round(second_rms / max(best_rms, 1e-6), 2),
+        "confident": confident,
+        "detected_ids": sorted(all_ids),
+        "n_images": len(per_best),
+        "per_image": [{"order": list(o), "rms": round(r, 3)}
+                      for o, r in per_best],
+        "reason": None if confident else
+                  "最优 RMS 偏大或区分度不足，请核对内参 K/D 与板子尺寸",
+    }
+
+
 def auto_detect_id_order(image_paths, K=K_BAG, D=D_BAG, marker_size=MARKER_SIZE,
                          dw_qr=DELTA_WIDTH_QR, dh_qr=DELTA_HEIGHT_QR,
                          verbose=False):
@@ -115,25 +186,16 @@ def auto_detect_id_order(image_paths, K=K_BAG, D=D_BAG, marker_size=MARKER_SIZE,
       ok / order / rms / second_rms / ratio / confident /
       detected_ids / n_images / per_image / reason
     """
-    import itertools
     import os
     if isinstance(image_paths, str):
         image_paths = [image_paths]
-    board_corners, _ = board_geometry(marker_size, dw_qr, dh_qr)
-    obj = np.vstack([board_corners[i].astype(np.float64) for i in range(4)])
-    K = np.asarray(K, float)
-    D = np.asarray(D, float)
 
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_250)
     params = cv2.aruco.DetectorParameters()
     params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
     detector = cv2.aruco.ArucoDetector(dictionary, params)
 
-    order_rms = {}       # tuple(order) -> [rms, ...]
-    per_image = []
-    all_ids = set()
-    used = 0
-
+    detections, names = [], []
     for path in image_paths:
         img = cv2.imread(path)
         if img is None:
@@ -150,55 +212,22 @@ def auto_detect_id_order(image_paths, K=K_BAG, D=D_BAG, marker_size=MARKER_SIZE,
             a, b = q[1] - q[0], q[3] - q[0]
             areas.append(abs(float(a[0] * b[1] - a[1] * b[0])))
         keep = np.argsort(areas)[::-1][:4]
-        id2corner = {int(ids[i]): corners[i].reshape(4, 2).astype(np.float64)
-                     for i in keep}
-        if len(id2corner) < 4:
+        det = {int(ids[i]): corners[i].reshape(4, 2).astype(np.float64)
+               for i in keep}
+        if len(det) < 4:
             continue
-        ids4 = list(id2corner.keys())
-        all_ids.update(ids4)
+        detections.append(det)
+        names.append(os.path.basename(path))
 
-        best = None
-        for order in itertools.permutations(ids4, 4):
-            ip = np.vstack([id2corner[bid] for bid in order])
-            ok, rvec, tvec = cv2.solvePnP(obj, ip, K, D,
-                                          flags=cv2.SOLVEPNP_ITERATIVE)
-            if not ok:
-                continue
-            proj, _ = cv2.projectPoints(obj, rvec, tvec, K, D)
-            rms = float(np.sqrt(np.mean((proj.reshape(-1, 2) - ip) ** 2)))
-            order_rms.setdefault(order, []).append(rms)
-            if best is None or rms < best[1]:
-                best = (order, rms)
-        if best:
-            used += 1
-            per_image.append({"image": os.path.basename(path),
-                              "order": list(best[0]), "rms": round(best[1], 3)})
-            if verbose:
-                print(f"  {os.path.basename(path)}: {best[0]} rms={best[1]:.3f}px")
-
-    if not order_rms:
-        return {"ok": False, "reason": "未能在图像中检测到 4 个 ArUco marker",
-                "detected_ids": sorted(all_ids) or None,
-                "n_images": 0, "per_image": per_image}
-
-    scored = sorted((float(np.mean(v)), k, len(v))
-                    for k, v in order_rms.items())
-    best_rms, best_order, _ = scored[0]
-    second_rms = scored[1][0] if len(scored) > 1 else float("inf")
-    confident = bool(best_rms < 1.0 and second_rms > 3.0 * best_rms)
-    return {
-        "ok": True,
-        "order": list(best_order),
-        "rms": round(best_rms, 3),
-        "second_rms": round(second_rms, 3) if np.isfinite(second_rms) else None,
-        "ratio": round(second_rms / max(best_rms, 1e-6), 2),
-        "confident": confident,
-        "detected_ids": sorted(all_ids),
-        "n_images": used,
-        "per_image": per_image,
-        "reason": None if confident else
-                  "最优 RMS 偏大或区分度不足，请核对内参 K/D 与板子尺寸",
-    }
+    result = rank_id_orders(detections, K, D, marker_size, dw_qr, dh_qr)
+    # 给逐图结果补上图像文件名（rank_id_orders 本身不含名字）
+    for name, p in zip(names, result["per_image"]):
+        p["image"] = name
+    if verbose:
+        for p in result["per_image"]:
+            print(f"  {p.get('image', '?')}: {tuple(p['order'])} "
+                  f"rms={p['rms']:.3f}px")
+    return result
 
 
 if __name__ == "__main__":

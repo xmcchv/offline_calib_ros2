@@ -3,6 +3,7 @@ __pycache__
 
 config/*.json
 config/*.yaml
+!config/*.example.json
 
 data/
 

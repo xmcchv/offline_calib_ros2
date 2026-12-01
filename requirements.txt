@@ -1,0 +1,10 @@
+# ROS2 离线相机-雷达标定工具依赖（Python 3.10+）
+# 安装：python -m pip install -r requirements.txt
+
+numpy>=1.24
+scipy>=1.10
+PyYAML>=6.0
+Flask>=3.0
+rosbags>=0.11
+open3d>=0.18
+opencv-contrib-python>=4.8

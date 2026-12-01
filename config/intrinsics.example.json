@@ -1,0 +1,21 @@
+{
+  "_readme": "模板文件。第①步棋盘格标定会自动生成真正的 config/intrinsics.json 覆盖本示例。示例值仅示意字段结构，数值为 640x480 相机的占位值，不能用于真实标定。",
+  "ok": true,
+  "K": [
+    [600.0, 0.0, 320.0],
+    [0.0, 600.0, 240.0],
+    [0.0, 0.0, 1.0]
+  ],
+  "D": [0.0, 0.0, 0.0, 0.0, 0.0],
+  "width": 640,
+  "height": 480,
+  "rms": 0.0,
+  "n_used": 0,
+  "n_input": 0,
+  "per_frame": [],
+  "pose_spread": 0.0,
+  "pattern": [7, 4],
+  "square_m": 0.08,
+  "source": "data/calib_imgs",
+  "algorithm": "opencv-calibrateCamera (zhang)"
+}

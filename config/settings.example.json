@@ -1,0 +1,22 @@
+{
+  "_readme": "模板文件。复制为 settings.json 后按需修改；本文件中的 K/D 故意留空，程序会回退读取 config/intrinsics.json（第①步棋盘格标定的产物）。请勿把真实内参、私有话题名、绝对路径提交到公开仓库。",
+  "bag_root": "data/rosbag2",
+  "geometry": {
+    "MARKER_SIZE": 0.16,
+    "DELTA_WIDTH_QR": 0.55,
+    "DELTA_HEIGHT_QR": 0.35,
+    "DELTA_WIDTH_CIRC": 0.5,
+    "DELTA_HEIGHT_CIRC": 0.39,
+    "CIRCLE_RADIUS": 0.12,
+    "ARUCO_IDS": [1, 2, 4, 3],
+    "BOARD_W": 1.4,
+    "BOARD_H": 1.0
+  },
+  "roi_db": {},
+  "img_topic": "/camera/image_raw",
+  "pc_topic": "/points",
+  "method_b": {
+    "pattern": [7, 4],
+    "square_m": 0.08
+  }
+}

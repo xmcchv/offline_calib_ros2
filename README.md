@@ -23,6 +23,36 @@ offline_calib_ros2/
 `calibration.json`（外参）与 `intrinsics.json`（内参）
 也统一放在 `config/`，GUI 校验和真机节点都从这里读取。
 
+## 开源发布与首次运行
+
+本仓库以 MIT 许可证发布（见 `LICENSE`）。为保护传感器标定参数与私有数据，以下路径已由
+`.gitignore` 排除，不会进入版本库：`config/*.json`、`data/`、`output/`、`dog2_data/`。
+仓库只保留两份**脱敏模板**：`config/settings.example.json` 和 `config/intrinsics.example.json`。
+
+首次克隆后按以下顺序准备（示例值不能用于真实标定）：
+
+```bash
+python -m pip install -r requirements.txt
+cp config/intrinsics.example.json config/intrinsics.json   # 占位内参，保证程序可启动
+cp config/settings.example.json  config/settings.json      # 占位话题/几何
+python calib_gui.py                                        # 打开 GUI，按①②③步完成标定
+```
+
+真正的内参必须由第①步棋盘格标定生成并覆盖 `config/intrinsics.json`；`settings.json` 中的
+话题、ROI、绝对 bag 路径等会在 GUI 里确认后自动写入。请勿把真实的 K/D、话题名、
+绝对路径或 rosbag 数据提交到公开仓库。依赖文件 `requirements.txt` 为规范入口，
+旧名 `requirement.txt` 保留兼容，两处需同步修改。
+
+**运行单元测试**（核心算法用合成数据，无需 bag 或相机）：
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest tests/ -q
+```
+
+覆盖板几何槽位、ArUco ID 顺序枚举识别（含噪声）、棋盘格平面外参求解精度与退化检测；
+CI 在 push/PR 时自动运行。
+
 ## 约定
 
 - 外参方向 `p_cam = T_cam_lidar · p_lidar`（相机←雷达）。
@@ -169,7 +199,8 @@ ArUco 边长 0.16m、QR/圆孔中心距（0.55/0.35、0.5/0.39）、圆孔半径
 0.5×0.39 从检测圆中选出 4 个孔心。全部为人工输入的实测值，算法不反推尺寸。
 
 `ArUco IDs` 是**有序映射**，不是可以任意排序的编号列表：第 k 个 ID 对应
-`camera_detect.board_geometry()` 的第 k 个几何槽位，依次为板坐标系下的左上、右上、左下、右下。
+`camera_detect.board_geometry()` 的第 k 个几何槽位，按顺时针依次为板坐标系下的
+左上、右上、右下、左下（代码里 `x_q = -1 if i%3==0 else 1`、`y_q = 1 if i<2 else -1`）。
 圆孔中心也按同一槽位顺序生成，所以顺序一旦写错，圆孔与 marker 的对应关系就会错乱，外参失效。
 当前标定板的槽位排布为 `[1,2;4,3]`，因此配置为 `1,2,4,3`。图像中看到的排布可能因相机安装方向
 而旋转（本项目数据中图像左上/右上/左下/右下依次是 `4/3/2/1`），这是正常的，solvePnP 会自动求出
