@@ -36,8 +36,68 @@ from config import BAG_ROOT, DATA_DIR, BAGS
 # 帧同步配对容差：点云帧与其最近图像帧的接收时间差上限。
 # 实测本数据集 per-frame 差中位 0.05s、p95 0.11s，0.15s 覆盖全部有效帧。
 PAIR_TOL_NS = int(0.15 * 1e9)
+# 异常帧剔除的 MAD 倍数：dt 中位数 + K×MAD 作为动态上限，且不超过 PAIR_TOL_NS。
+# 设为 None 可关闭动态剔除，退化为原来的固定阈值行为。
+PAIR_ROBUST_K = 4.0
 
 TS = get_typestore(Stores.ROS2_HUMBLE)
+
+
+def pair_frames(pc_t, img_t, tol_ns=PAIR_TOL_NS, robust_k=PAIR_ROBUST_K):
+    """以点云帧为基准，按接收时间配对图像帧并剔除异常帧。
+
+    纯函数，便于单元测试；不修改输入数组。返回字段：
+      img_idx        (F,) int64   每帧点云配对到的图像索引
+      dt_ns          (F,) int64   有符号时间差 (img_t - pc_t)，未配对的帧为 0
+      keep           (F,) bool    最终保留的帧
+      offset_ns      int          系统时钟偏移（保留帧 dt 的中位数）
+      dynamic_tol_ns int          动态剔除上限
+      median_abs_ns  int          固定阈值内帧的 |dt| 中位数
+      mad_ns         int          1.4826 × MAD(|dt|)
+      n_hard_drop    int          超过固定阈值的帧数
+      n_robust_drop  int          固定阈值内被动态剔除的帧数
+    """
+    pc_t = np.asarray(pc_t, dtype=np.int64)
+    img_t = np.asarray(img_t, dtype=np.int64)
+    n = len(pc_t)
+    empty = dict(img_idx=np.zeros(0, np.int64), dt_ns=np.zeros(0, np.int64),
+                 keep=np.zeros(0, bool), offset_ns=0, dynamic_tol_ns=int(tol_ns),
+                 median_abs_ns=0, mad_ns=0, n_hard_drop=0, n_robust_drop=0)
+    if n == 0 or len(img_t) == 0:
+        return empty
+
+    order = np.argsort(img_t, kind="stable")
+    img_sorted = img_t[order]
+    pos = np.searchsorted(img_sorted, pc_t)
+    jm = np.clip(pos - 1, 0, len(order) - 1)
+    jp = np.clip(pos, 0, len(order) - 1)
+    # 用有符号 dt 选最近帧；偶数等距时偏向后一帧（与原实现一致）。
+    dm = img_sorted[jm] - pc_t
+    dp = img_sorted[jp] - pc_t
+    nearest = np.where(np.abs(dm) <= np.abs(dp), jm, jp)
+    img_idx = order[nearest].astype(np.int64)
+    dt = img_t[img_idx] - pc_t
+    dt_abs = np.abs(dt)
+
+    hard = dt_abs <= int(tol_ns)
+    n_hard = int((~hard).sum())
+    median_abs = float(np.median(dt_abs[hard])) if hard.any() else 0.0
+    dev = np.abs(dt_abs[hard] - median_abs) if hard.any() else np.zeros(0)
+    mad = float(1.4826 * np.median(dev)) if dev.size else 0.0
+
+    dynamic = int(tol_ns)
+    n_robust = 0
+    keep = hard.copy()
+    if robust_k is not None and hard.sum() >= 5 and mad > 0:
+        dynamic = int(min(max(median_abs + float(robust_k) * mad, 0), int(tol_ns)))
+        robust_keep = dt_abs <= dynamic
+        n_robust = int((hard & ~robust_keep).sum())
+        keep = hard & robust_keep
+
+    offset = int(np.median(dt[keep])) if keep.any() else 0
+    return dict(img_idx=img_idx, dt_ns=dt, keep=keep, offset_ns=offset,
+                dynamic_tol_ns=dynamic, median_abs_ns=int(median_abs),
+                mad_ns=int(mad), n_hard_drop=n_hard, n_robust_drop=n_robust)
 os.makedirs(DATA_DIR, exist_ok=True)
 
 
@@ -218,29 +278,24 @@ def process_bag(name, bag_root=None, img_topic=None, pc_topic=None, log_cb=None,
          f"intensity p50={np.percentile(acc[:, 3], 50):.1f} "
          f"p95={np.percentile(acc[:, 3], 95):.1f}", log_cb)
 
-    # ---- 新增：帧同步配对数据 ----
-    # 以点云帧为基准，用 searchsorted 找接收时间上最近的图像帧
-    order = np.argsort(img_t)
-    img_t_s = img_t[order]
-    pos = np.searchsorted(img_t_s, pc_t)
-    jm = np.clip(pos - 1, 0, len(order) - 1)
-    jp = np.clip(pos, 0, len(order) - 1)
-    nearest = np.where(np.abs(pc_t - img_t_s[jm]) <=
-                       np.abs(pc_t - img_t_s[jp]), jm, jp)
-    img_idx_raw = order[nearest]
-    dt = np.abs(pc_t - img_t[img_idx_raw])
-
-    keep = dt <= PAIR_TOL_NS
-    n_drop = int((~keep).sum())
-    if n_drop:
-        _say(f"  frame pair: dropped {n_drop}/{len(pc_t)} clouds (dt > 0.15s)", log_cb)
+    # ---- 帧同步配对数据 ----
+    # 固定阈值做硬上限，再按 dt 分布剔除异常帧；时钟偏移写进 npz 供可视化诊断。
+    pair = pair_frames(pc_t, img_t)
+    keep = pair["keep"]
     kept_idx = np.flatnonzero(keep)
+    paired_img_idx = pair["img_idx"][kept_idx]
+    dt_kept = np.abs(pair["dt_ns"][kept_idx])
+    if pair["n_hard_drop"]:
+        _say(f"  frame pair: dropped {pair['n_hard_drop']}/{len(pc_t)} clouds "
+             f"(dt > {PAIR_TOL_NS / 1e9:.2f}s)", log_cb)
+    if pair["n_robust_drop"]:
+        _say(f"  frame pair: dropped {pair['n_robust_drop']} outlier frames "
+             f"(dynamic tol {pair['dynamic_tol_ns'] / 1e9:.3f}s)", log_cb)
     n_paired = 0
     if len(kept_idx):
         pts = np.concatenate([pcs[i] for i in kept_idx], axis=0).astype(np.float32)
         offsets = np.zeros(len(kept_idx) + 1, np.int64)
         offsets[1:] = np.cumsum([len(pcs[i]) for i in kept_idx])
-        paired_img_idx = img_idx_raw[kept_idx].astype(np.int64)
 
         # 图像栈：全部图像帧堆成 (M,H,W,3) uint8
         img_stack = np.stack(imgs, axis=0).astype(np.uint8)
@@ -249,18 +304,27 @@ def process_bag(name, bag_root=None, img_topic=None, pc_topic=None, log_cb=None,
         np.savez_compressed(
             fp2, pts=pts, offsets=offsets, img_idx=paired_img_idx,
             imgs=img_stack, pc_t=pc_t[kept_idx], img_t=img_t[paired_img_idx],
-            dt_ns=dt[kept_idx])
+            dt_ns=dt_kept,
+            pair_tol_ns=np.int64(PAIR_TOL_NS),
+            dynamic_tol_ns=np.int64(pair["dynamic_tol_ns"]),
+            clock_offset_ns=np.int64(pair["offset_ns"]),
+            median_abs_ns=np.int64(pair["median_abs_ns"]),
+            mad_ns=np.int64(pair["mad_ns"]))
         n_paired = len(kept_idx)
         _say(f"    frames.npz: {n_paired} paired frames, {len(pts)} pts, "
              f"{len(imgs)} images  -> {fp2}", log_cb)
-        _say(f"    pair dt(ns): median={int(np.median(dt[kept_idx]))} "
-             f"p95={int(np.percentile(dt[kept_idx], 95))}", log_cb)
+        _say(f"    pair dt(ns): median={int(np.median(dt_kept))} "
+             f"p95={int(np.percentile(dt_kept, 95))} "
+             f"offset={pair['offset_ns']}", log_cb)
     else:
-        _say("  WARNING: 没有帧落在 0.15s 配对容差内，未生成 frames.npz", log_cb)
+        _say(f"  WARNING: 没有帧落在 {PAIR_TOL_NS / 1e9:.2f}s 配对容差内，"
+             "未生成 frames.npz", log_cb)
 
     return dict(ok=True, reason="", img_topic=img_topic, pc_topic=pc_topic,
                 n_images=len(imgs), n_cloud=len(pcs), n_paired=n_paired,
-                n_points=int(len(acc)))
+                n_points=int(len(acc)), pair_offset_ns=pair["offset_ns"],
+                n_pair_hard_drop=pair["n_hard_drop"],
+                n_pair_robust_drop=pair["n_robust_drop"])
 
 
 if __name__ == "__main__":
