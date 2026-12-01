@@ -1,0 +1,17 @@
+
+__pycache__
+
+config/*.json
+config/*.yaml
+
+data/
+
+output/
+
+scripts/__pycache__
+
+gui/__pycache__
+
+
+
+dog2_data/

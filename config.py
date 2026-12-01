@@ -1,0 +1,259 @@
+"""ROS2 离线 FAST-Calib 标定的统一配置。
+
+目录约定：
+  config/  —— 配置文件与标定结果（intrinsics.json / calibration.json / settings.json）
+  data/    —— 数据（rosbag2 / calib_extract / calib_imgs / calib_marked）
+  output/  —— 派生输出（重投影叠加图 / 预览图 / debug 图）
+
+运行时可在 GUI 修改的配置（bag 根目录、标定板几何、内参 K/D、人工确认 ROI）
+统一持久化到 config/settings.json，进程重启后自动加载。
+"""
+import glob
+import json
+import os
+import numpy as np
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+CONFIG_DIR = os.path.join(ROOT, "config")
+DATA_ROOT = os.path.join(ROOT, "data")
+DATA_DIR = os.path.join(DATA_ROOT, "calib_extract")        # 抽取出的图像/点云
+IMG_DIR = os.path.join(DATA_ROOT, "calib_imgs")            # 棋盘格原图
+MARKED_DIR = os.path.join(DATA_ROOT, "calib_marked")       # 标注后的棋盘格图
+OUT_DIR = os.path.join(ROOT, "output")                     # 派生输出（叠加图等）
+BAG_ROOT_DEFAULT = os.path.join(DATA_ROOT, "rosbag2")      # rosbag2 父目录
+for _d in (CONFIG_DIR, DATA_ROOT, DATA_DIR, IMG_DIR, MARKED_DIR, OUT_DIR):
+    os.makedirs(_d, exist_ok=True)
+
+# ---------- 持久化配置 ----------
+# bag 根目录、标定板几何、内参 K/D、人工确认 ROI 都保存在这里。
+SETTINGS_JSON = os.path.join(CONFIG_DIR, "settings.json")
+
+# 标定结果的规范路径（其它模块统一从这里读写）
+INTRINSICS_JSON = os.path.join(CONFIG_DIR, "intrinsics.json")
+CALIB_JSON = os.path.join(CONFIG_DIR, "calibration.json")
+CALIB_AUTO_JSON = os.path.join(CONFIG_DIR, "calibration_auto.json")
+
+
+def load_settings():
+    try:
+        with open(SETTINGS_JSON, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_settings(d):
+    old = load_settings()
+    old.update(d)
+    with open(SETTINGS_JSON, "w", encoding="utf-8") as f:
+        json.dump(old, f, indent=2, ensure_ascii=False)
+    return old
+
+
+def _default_bag_root():
+    """默认 bag 根目录；不存在时扫描 data/ 下第一个含 .db3 的子目录。"""
+    if os.path.isdir(BAG_ROOT_DEFAULT):
+        return BAG_ROOT_DEFAULT
+    for d in sorted(glob.glob(os.path.join(DATA_ROOT, "*"))):
+        if os.path.isdir(d) and glob.glob(os.path.join(d, "*", "*.db3")):
+            return d
+    return BAG_ROOT_DEFAULT
+
+
+_SETTINGS = load_settings()
+
+# 模块加载时读取持久化 bag 根目录（失效则回退默认，避免迁移后指向旧路径）
+BAG_ROOT = _SETTINGS.get("bag_root")
+if not BAG_ROOT or not os.path.isdir(BAG_ROOT):
+    BAG_ROOT = _default_bag_root()
+
+
+def set_bag_root(path):
+    """运行时修改 bag 根目录（进程内 + 持久化），返回规范化后的绝对路径。"""
+    global BAG_ROOT
+    path = os.path.abspath(os.path.expanduser(str(path)))
+    if not os.path.isdir(path):
+        raise ValueError(f"bag 根目录不存在: {path}")
+    BAG_ROOT = path
+    save_settings({"bag_root": path})
+    return path
+
+
+# rosbag2 目录名（相对 BAG_ROOT）
+BAGS = [
+    "rosbag2_2026_11_17-17_28_52",
+    "rosbag2_2026_11_17-17_29_48",
+    "rosbag2_2026_11_17-17_30_50",
+    "rosbag2_2026_11_17-17_32_31",
+    "rosbag2_2026_11_17-17_33_33",
+]
+# 图像/点云话题：GUI「选择 Bag 场景 → 话题确认」人工确认后持久化到 settings.json。
+IMG_TOPIC = _SETTINGS.get("img_topic") or "/business_vis_image_raw"
+PC_TOPIC = _SETTINGS.get("pc_topic") or "/points2"
+
+
+def set_topics(img_topic=None, pc_topic=None):
+    """持久化人工确认的抽取话题（进程内 + settings.json），重启后仍生效。"""
+    global IMG_TOPIC, PC_TOPIC
+    if img_topic:
+        IMG_TOPIC = str(img_topic).strip()
+    if pc_topic:
+        PC_TOPIC = str(pc_topic).strip()
+    save_settings({"img_topic": IMG_TOPIC, "pc_topic": PC_TOPIC})
+    return IMG_TOPIC, PC_TOPIC
+
+# ---------- 相机内参：唯一来源是 config/intrinsics.json（第①步棋盘格标定结果） ----------
+def load_intrinsics():
+    """从 config/intrinsics.json 读 K(3x3 list) / D(list) / 图像尺寸。"""
+    with open(INTRINSICS_JSON, encoding="utf-8") as f:
+        d = json.load(f)
+    K = np.asarray(d["K"], float).tolist()
+    D = [float(x) for x in d["D"]]
+    return K, D, int(d.get("width", 640)), int(d.get("height", 480))
+
+
+try:
+    K_CALIB, D_CALIB, IMAGE_WIDTH, IMAGE_HEIGHT = load_intrinsics()
+    _INTRINSICS_SOURCE = "config/intrinsics.json (棋盘格标定)"
+except Exception as e:
+    raise RuntimeError(
+        "缺少相机内参：请先在第①步完成棋盘格标定，生成 "
+        f"{INTRINSICS_JSON}（{e}）") from e
+
+# 生效内参：默认取棋盘格标定结果；若 settings.json 存了 GUI 修改后的 K/D，则覆盖。
+K_BAG, D_BAG = K_CALIB, D_CALIB
+K_USER, D_USER = K_CALIB, D_CALIB
+K_SOURCE = _INTRINSICS_SOURCE
+_intri = _SETTINGS.get("intrinsics") or {}
+if _intri.get("K") and _intri.get("D"):
+    K_BAG = _intri["K"]
+    D_BAG = _intri["D"]
+    K_USER, D_USER = K_BAG, D_BAG
+    K_SOURCE = "settings.json (GUI 保存的 K/D)"
+
+
+def set_intrinsics(K, D):
+    """持久化 GUI 编辑的内参 K/D；传 None 则恢复 config/intrinsics.json 默认。"""
+    global K_BAG, D_BAG, K_USER, D_USER, K_SOURCE
+    if K is None or D is None:
+        K_BAG = K_USER = K_CALIB
+        D_BAG = D_USER = D_CALIB
+        K_SOURCE = _INTRINSICS_SOURCE
+        s = load_settings()
+        s.pop("intrinsics", None)
+        with open(SETTINGS_JSON, "w", encoding="utf-8") as f:
+            json.dump(s, f, indent=2, ensure_ascii=False)
+    else:
+        K_BAG = K_USER = np.asarray(K, float).tolist()
+        D_BAG = D_USER = [float(x) for x in D]
+        K_SOURCE = "settings.json (GUI 保存的 K/D)"
+        save_settings({"intrinsics": {"K": K_BAG, "D": D_BAG}})
+    return K_BAG, D_BAG
+
+
+# ---------- 标定板几何（人工实测尺寸） ----------
+MARKER_SIZE = 0.16          # ArUco 边长
+DELTA_WIDTH_QR = 0.55       # 左右 QR 中心距（脚本内部按半距使用）
+DELTA_HEIGHT_QR = 0.35
+DELTA_WIDTH_CIRC = 0.5      # 左右圆孔中心距
+DELTA_HEIGHT_CIRC = 0.39
+CIRCLE_RADIUS = 0.12       # 圆孔半径（实测），用于 RANSAC
+ARUCO_IDS = [1, 2, 4, 3]    # 与 board_geometry 顺序对应
+# 白板物理外边界的"半尺寸"(m)，仅用于 3D 可视化画标定板轮廓，不参与外参求解。
+BOARD_HALF_W = 0.70
+BOARD_HALF_H = 0.50
+
+# 可持久化的几何字段：常量名 -> settings.json 里的键
+GEOMETRY_KEYS = {
+    "BOARD_W": ("BOARD_HALF_W", 2.0),   # 全尺寸 -> 半尺寸
+    "BOARD_H": ("BOARD_HALF_H", 2.0),
+    "MARKER_SIZE": ("MARKER_SIZE", 1.0),
+    "DELTA_WIDTH_QR": ("DELTA_WIDTH_QR", 1.0),
+    "DELTA_HEIGHT_QR": ("DELTA_HEIGHT_QR", 1.0),
+    "DELTA_WIDTH_CIRC": ("DELTA_WIDTH_CIRC", 1.0),
+    "DELTA_HEIGHT_CIRC": ("DELTA_HEIGHT_CIRC", 1.0),
+    "CIRCLE_RADIUS": ("CIRCLE_RADIUS", 1.0),
+    "ARUCO_IDS": ("ARUCO_IDS", 1.0),
+}
+
+
+def apply_geometry(g, persist=False):
+    """把几何字段写回模块常量；persist=True 时同步写入 settings.json。"""
+    for key, (attr, scale) in GEOMETRY_KEYS.items():
+        if key in g and g[key] is not None:
+            val = g[key]
+            if key == "ARUCO_IDS":
+                val = [int(x) for x in val]
+            else:
+                val = float(val) / scale
+            globals()[attr] = val
+    if persist:
+        cur = (load_settings().get("geometry") or {})
+        cur.update({k: v for k, v in g.items() if k in GEOMETRY_KEYS and v is not None})
+        save_settings({"geometry": cur})
+
+
+def geometry_dict():
+    """返回前端/API 用的几何全尺寸字典。"""
+    return {
+        "MARKER_SIZE": MARKER_SIZE,
+        "DELTA_WIDTH_QR": DELTA_WIDTH_QR, "DELTA_HEIGHT_QR": DELTA_HEIGHT_QR,
+        "DELTA_WIDTH_CIRC": DELTA_WIDTH_CIRC, "DELTA_HEIGHT_CIRC": DELTA_HEIGHT_CIRC,
+        "CIRCLE_RADIUS": CIRCLE_RADIUS, "ARUCO_IDS": list(ARUCO_IDS),
+        "BOARD_W": round(BOARD_HALF_W * 2, 3),
+        "BOARD_H": round(BOARD_HALF_H * 2, 3),
+    }
+
+
+# 模块加载时应用持久化的几何（优先于上面的默认值）
+_geom = _SETTINGS.get("geometry") or {}
+if _geom:
+    apply_geometry(_geom, persist=False)
+
+# ---------- 每场景 ROI (xmin,xmax,ymin,ymax,zmin,zmax) ----------
+# 人工在 GUI 确认的 ROI 持久化到 settings.json，重启后自动用于标定。
+ROI_DB = _SETTINGS.get("roi_db") or {}
+
+
+def set_roi_db(d):
+    global ROI_DB
+    ROI_DB = dict(d or {})
+    save_settings({"roi_db": ROI_DB})
+    return ROI_DB
+
+
+# ---------- 方法 B（棋盘格平面标定）独立配置 ----------
+# 与方法 A 的配置分开保存：方法 B 用 settings.json 的 "method_b" 区块，
+# 方法 A 用顶层的 intrinsics / geometry / roi_db。两者互不覆盖。
+# 缺省时方法 B 的 K/D 取 intrinsics.json 的初值（相机内参的物理来源），
+# 一旦在 GUI 保存过，就以 method_b 里存的为准，不再随方法 A 的 K/D 改动而变。
+def load_method_b_config():
+    s = load_settings()
+    mb = s.get("method_b") or {}
+    try:
+        with open(INTRINSICS_JSON, encoding="utf-8") as f:
+            meta = json.load(f)
+    except Exception:
+        meta = {}
+    K = mb.get("K") or meta.get("K")
+    D = mb.get("D") or meta.get("D")
+    return dict(
+        K=K, D=D,
+        pattern=mb.get("pattern") or meta.get("pattern", [7, 4]),
+        square_m=float(mb.get("square_m", meta.get("square_m", 0.08))),
+        saved=bool(mb),
+    )
+
+
+def set_method_b_config(cfg):
+    """保存方法 B 的 K/D/pattern/square_m 到 settings.json 的 method_b 区块。"""
+    cur = load_settings().get("method_b") or {}
+    for k in ("K", "D", "pattern", "square_m"):
+        if cfg.get(k) is not None:
+            cur[k] = cfg[k]
+    save_settings({"method_b": cur})
+    return load_method_b_config()
+
+
+# ---------- 雷达强度：这台 Livox 的板面高反阈值（auto_roi 用） ----------
+INTENSITY_TH = 60

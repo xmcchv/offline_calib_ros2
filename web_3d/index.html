@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>相机-雷达标定 3D 可视化 (ROS2)</title>
+<style>
+  :root{
+    --bg:#0f1419; --panel:#1a222b; --panel2:#222d38; --line:#2f3d4a;
+    --txt:#e6edf3; --sub:#8b9bab; --accent:#4fc3f7; --green:#4caf50; --red:#ef5350;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;font-family:"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--txt)}
+  #app{display:flex;height:100vh;overflow:hidden}
+  #sidebar{width:290px;flex:0 0 290px;background:var(--panel);border-right:1px solid var(--line);
+           display:flex;flex-direction:column;overflow-y:auto}
+  #sidebar h1{font-size:15px;padding:16px 16px 12px;border-bottom:1px solid var(--line);line-height:1.4}
+  #sidebar h1 small{display:block;color:var(--sub);font-size:11px;font-weight:400;margin-top:4px}
+  .sec{padding:14px 16px;border-bottom:1px solid var(--line)}
+  .sec .lbl{font-size:11px;color:var(--sub);text-transform:uppercase;letter-spacing:.6px;margin-bottom:9px}
+  select,button{width:100%;font-family:inherit;font-size:13px;color:var(--txt);background:var(--panel2);
+                border:1px solid var(--line);border-radius:6px;padding:8px 10px;outline:none}
+  select:focus,button:focus{border-color:var(--accent)}
+  button{cursor:pointer;transition:background .15s,border-color .15s}
+  button:hover{background:#2b3a47}
+  .viewbtns{display:flex;gap:8px}
+  .viewbtns button{flex:1;padding:10px 6px;font-weight:600}
+  .viewbtns button.active{background:var(--accent);color:#06202e;border-color:var(--accent)}
+  .chk{display:flex;align-items:center;gap:8px;font-size:13px;padding:5px 0;cursor:pointer;color:var(--txt)}
+  .chk input{width:15px;height:15px;accent-color:var(--accent);cursor:pointer}
+  .row{display:flex;align-items:center;justify-content:space-between;font-size:12px;padding:5px 0;color:var(--sub)}
+  .row b{color:var(--txt);font-weight:600}
+  input[type=range]{width:100%;accent-color:var(--accent);margin-top:6px}
+  .hint{font-size:11px;color:var(--sub);line-height:1.6;margin-top:8px}
+  .legend{display:flex;align-items:center;gap:7px;font-size:12px;padding:3px 0}
+  .dot{width:10px;height:10px;border-radius:50%;flex:0 0 10px}
+  #stage{flex:1;position:relative;min-width:0}
+  #canvas{width:100%;height:100%;display:block}
+  #topbar{position:absolute;top:12px;left:12px;right:12px;display:flex;gap:8px;pointer-events:none}
+  #topbar .pill{pointer-events:auto;background:rgba(26,34,43,.9);border:1px solid var(--line);
+                border-radius:20px;padding:7px 14px;font-size:12px;backdrop-filter:blur(6px)}
+  #status{position:absolute;bottom:14px;left:14px;background:rgba(15,20,25,.82);border:1px solid var(--line);
+          border-radius:8px;padding:10px 14px;font-size:12px;line-height:1.7;pointer-events:none}
+  #status .k{color:var(--sub);display:inline-block;min-width:78px}
+  #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+           background:rgba(15,20,25,.7);font-size:15px;z-index:5}
+  .err{color:#ff8a80;font-size:12px;padding:8px;background:#3a1f22;border-radius:6px;margin-top:8px;display:none}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar">
+    <h1>相机-雷达标定 3D 可视化<small>ROS2 · 鼠标拖动旋转 / 滚轮缩放 / 右键平移</small></h1>
+
+    <div class="sec">
+      <div class="lbl">场景</div>
+      <select id="sceneSel"></select>
+      <div class="row" style="margin-top:8px"><span>数据状态</span><b id="sceneStat">-</b></div>
+      <div class="row" style="margin-top:10px"><span>着色方案</span>
+        <select id="colorMode" style="width:150px;padding:4px 8px">
+          <option value="accum">累计点云+单图（特征清晰）</option>
+          <option value="sync">逐帧同步（时间严格）</option>
+        </select>
+      </div>
+      <div class="hint">累计+单图：整包点云配一张图。逐帧同步：每个点取自它配对帧的图像（时间对应严格），再对所有帧的点做一次全局深度测试——板面点稳定胜出，二维码/圆孔特征与累计方案同样清晰（早期逐帧各自做深度测试会把特征抹平，已修正）。</div>
+    </div>
+
+    <div class="sec" id="delaySec">
+      <div class="lbl">叠加时间窗口（逐帧同步专用）</div>
+      <div class="row"><span>使用最后</span><b id="delayVal">全部</b></div>
+      <input type="range" id="delaySlider" min="0.5" max="33" step="0.5" value="33">
+      <div class="hint">只叠加最后 N 秒的配对帧：拖大→帧更多、点云更密；拖小→更快、帧更少。默认用全部帧；“累计点云+单图”模式忽略此项。</div>
+    </div>
+
+    <div class="sec">
+      <div class="lbl">视图模式</div>
+      <div class="viewbtns">
+        <button id="btnCalib" class="active" onclick="setView('calib')">几何校验</button>
+        <button id="btnRgb" onclick="setView('rgb')">RGB彩色点云</button>
+      </div>
+      <div class="hint" id="viewHint">几何校验：强度着色点云 + 视锥 + 圆心球 + 拟合孔环 + 标定板轮廓 + 误差线 + 坐标系</div>
+    </div>
+
+    <div class="sec">
+      <div class="lbl">辅助元素</div>
+      <label class="chk"><input type="checkbox" id="ckFrustum" checked><span>相机视锥（蓝）</span></label>
+      <label class="chk"><input type="checkbox" id="ckRings" checked><span>拟合孔环（青）</span></label>
+      <label class="chk"><input type="checkbox" id="ckBoardOutline" checked><span>拟合标定板轮廓（黄）</span></label>
+      <label class="chk"><input type="checkbox" id="ckSpheres" checked><span>圆心球（绿=雷达 红=相机）</span></label>
+      <label class="chk"><input type="checkbox" id="ckErr" checked><span>误差连线（橙，×20）</span></label>
+      <label class="chk"><input type="checkbox" id="ckAxes" checked><span>坐标系</span></label>
+    </div>
+
+    <div class="sec">
+      <div class="lbl">显示设置</div>
+      <div class="row"><span>点大小</span><b id="ptSizeVal">2.0</b></div>
+      <input type="range" id="ptSize" min="1" max="8" step="0.5" value="2">
+      <div class="row" style="margin-top:12px"><span>颜色增强（饱和度）</span><b id="satVal">1.0×</b></div>
+      <input type="range" id="satGain" min="1" max="6" step="0.25" value="1">
+      <div class="row" style="margin-top:10px"><span>视场外点云</span>
+        <select id="outMode" style="width:150px;padding:4px 8px">
+          <option value="dim">压暗（推荐）</option>
+          <option value="gray">中性灰</option>
+          <option value="hide">隐藏</option>
+        </select>
+      </div>
+      <label class="chk" style="margin-top:12px"><input type="checkbox" id="ckIntFilter" checked><span>过滤低强度点（不参与上色）</span></label>
+      <div class="row"><span>强度阈值</span><b id="intMinVal">30</b></div>
+      <input type="range" id="intMin" min="0" max="120" step="1" value="30">
+      <div class="row" style="margin-top:4px"><span id="intFilterStat" style="font-size:11px;color:var(--muted)">低强度滤除 - 点</span></div>
+      <div class="hint">RGB 视图专用：相机视场外的点没有对应像素，默认压暗以免掩盖真正上色的区域；颜色增强只放大已上色点的饱和度，便于看清木门/肤色/绿色出口牌等微弱色彩（不影响几何校验视图）。<br>低强度过滤：雷达扫到板边缘时只有部分能量命中白板，这类"毛边点"强度只有板面点的 1/10 左右（板内中位约 93、板边毛边约 7），但坐标贴着板边会取到背景色。勾选后强度低于阈值的点与视场外点同样处理。选「隐藏」时这些点真正不渲染（不是染成背景色），切回几何校验视图仍显示全部点。即时生效，无需重新加载场景。</div>
+      <button id="btnCamView" style="margin-top:10px;background:#2e7d5b;border-color:#2e7d5b" onclick="cameraView()">📷 相机视角（看图像特征）</button>
+      <div class="hint" style="margin-top:6px">一键把视角对齐到相机光心，并切到 RGB + 隐藏场外点 —— 上色点会重建成和原图一致的棋盘格画面，用于直观确认"图像颜色确实映射到了视锥内的雷达点"。</div>
+      <button style="margin-top:8px" onclick="resetCamera()">重置为默认视角</button>
+    </div>
+
+    <div class="sec">
+      <div class="lbl">UV 偏移（像素微调）</div>
+      <div class="hint" style="margin:0 0 8px">投影后整体平移 uv 再取色，与真机节点 UV_OFFSET 一致。用于手动验证系统性偏移。</div>
+      <div class="row"><span>du（水平）</span><input type="number" id="uvDu" step="1" value="0" style="width:82px;background:#1b2230;color:#e6edf3;border:1px solid #303a49;border-radius:4px;padding:4px 6px"></div>
+      <div class="row" style="margin-top:6px"><span>dv（垂直）</span><input type="number" id="uvDv" step="1" value="0" style="width:82px;background:#1b2230;color:#e6edf3;border:1px solid #303a49;border-radius:4px;padding:4px 6px"></div>
+      <div style="display:flex;gap:6px;margin-top:10px">
+        <button id="uvApply" style="flex:1">应用偏移</button>
+        <button id="uvReset" style="flex:1">归零</button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="lbl">图例</div>
+      <div class="legend"><span class="dot" style="background:#4caf50"></span>雷达检测圆心</div>
+      <div class="legend"><span class="dot" style="background:#ef5350"></span>相机圆心（反变换到雷达系）</div>
+      <div class="legend"><span class="dot" style="background:#26c6da"></span>圆孔拟合环</div>
+      <div class="legend"><span class="dot" style="background:#ffee58"></span>标定板拟合轮廓</div>
+      <div class="legend"><span class="dot" style="background:#4fc3f7"></span>相机视锥 / 俯仰误差</div>
+    </div>
+
+    <div class="sec" id="infoSec" style="display:none">
+      <div class="lbl">标定信息</div>
+      <div class="row"><span>重投影 RMS</span><b id="infoRms">-</b></div>
+      <div class="row"><span>显示点 / 图像内上色</span><b id="infoPts">-</b></div>
+      <div class="row"><span>UV 偏移</span><b id="uvInfo">(0,0)</b></div>
+    </div>
+    <div class="sec"><div class="err" id="errBox"></div></div>
+  </div>
+
+  <div id="stage">
+    <canvas id="canvas"></canvas>
+    <div id="topbar">
+      <div class="pill" id="pillView">视图：几何校验</div>
+      <div class="pill" id="pillScene">场景：-</div>
+    </div>
+    <div id="status">
+      <div><span class="k">左键拖动</span>旋转视角</div>
+      <div><span class="k">滚轮</span>缩放　<span class="k">右键拖动</span>平移</div>
+    </div>
+    <div id="loading">加载场景数据…</div>
+  </div>
+</div>
+
+<script src="/vendor/three.min.js"></script>
+<script src="/vendor/OrbitControls.js"></script>
+<script>
+// ---------- base64 -> Float32Array ----------
+function f32(b64){
+  const bin=atob(b64), n=bin.length, bytes=new Uint8Array(n);
+  for(let i=0;i<n;i++) bytes[i]=bin.charCodeAt(i);
+  return new Float32Array(bytes.buffer);
+}
+function i32(b64){
+  const bin=atob(b64), n=bin.length, bytes=new Uint8Array(n);
+  for(let i=0;i<n;i++) bytes[i]=bin.charCodeAt(i);
+  return new Int32Array(bytes.buffer);
+}
+function triplets(arr){ // Float32Array -> [[x,y,z],...]
+  const out=[]; for(let i=0;i<arr.length;i+=3) out.push([arr[i],arr[i+1],arr[i+2]]); return out;
+}
+
+// ---------- Three.js 场景 ----------
+const canvas=document.getElementById('canvas');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setClearColor(0x0f1419,1);
+
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(50,1,0.01,1000);
+const controls=new THREE.OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true; controls.dampingFactor=0.08;
+
+let groups={};       // 各辅助元素 Group
+let cloud=null;      // 点云 Points
+let colInt=null, colRgbRaw=null, colRgb=null, colValid=null;  // 颜色缓冲（raw/display/候选掩码）
+let zHead=null, zNext=null;    // 逐像素深度链：链首标记 / 同像素次近点索引
+let ptsInt=null;               // 每个点的原始回波强度，供低强度过滤即时重算
+let posBase=null, posRgb=null; // 点坐标：原始 / RGB 视图副本（隐藏点移出视锥，真正不渲染）
+const HIDDEN_POS=1e9;          // 远大于相机 far=1000，投影后被视锥裁剪
+let curView='calib';
+let camPose=null;              // 后端下发的相机位姿 {pos,target,up}
+let curDuration=0;             // 当前场景可用时间跨度(s)，由 /api/scenes 下发
+let sceneMeta={};              // bag -> 场景元信息（含 sync_duration_s）
+
+// 视场外（未拿到真实 RGB）点的呈现色
+const OUT_COLORS={dim:[0.10,0.12,0.15], gray:[0.30,0.30,0.30], hide:[0.059,0.078,0.098]};
+// 依据 UI 控件由 colRgbRaw + 深度链生成显示用颜色：
+//   - 后端把每个候选点都染成自身投影像素的颜色，并按 (像素,深度) 连成链；
+//     前端按当前强度阈值从链首往次近回溯，取第一个合格点作为该像素的显示点。
+//     这样低强度毛边被滤掉时，后面真正打在板上的点会补上，不会留下空洞。
+//   - 场外点/非获胜候选：按所选模式着纯色，不与真实颜色混在一起。
+//   - '隐藏'不是染背景色（Three.js 会把顶点色从线性转到 sRGB，实际显示成灰黑点），
+//     而是把这些点的坐标移到视锥外，让 GPU 直接不绘制；几何校验视图仍显示全部点。
+function rebuildRgb(){
+  if(!colRgbRaw) return;
+  const S=parseFloat(document.getElementById('satGain').value)||1;
+  const mode=document.getElementById('outMode').value;
+  const dp=OUT_COLORS[mode]||OUT_COLORS.dim;
+  const hideMode=(mode==='hide');
+  const useInt=document.getElementById('ckIntFilter')?document.getElementById('ckIntFilter').checked:false;
+  const intMin=parseFloat(document.getElementById('intMin')?document.getElementById('intMin').value:0)||0;
+  const n=colValid?colValid.length:(colRgbRaw.length/3);
+  const out=new Float32Array(n*3);
+  // 先从原始坐标恢复副本，再把本次需要隐藏的点移出视锥
+  if(posBase && posRgb && posRgb.length===posBase.length) posRgb.set(posBase);
+  const hidePoint=i=>{ if(posRgb){posRgb[3*i]=HIDDEN_POS;posRgb[3*i+1]=HIDDEN_POS;posRgb[3*i+2]=HIDDEN_POS;} };
+  const win=new Uint8Array(n);       // 1 = 该像素链当前获胜点
+  let nIntFiltered=0;
+  if(zHead && zNext && zHead.length===n && zNext.length===n){
+    // 每个像素链从最近点开始；强度不足就回溯次近，直到找到合格候选
+    for(let h=0;h<n;h++){
+      if(zHead[h]<0.5) continue;
+      let w=h;
+      while(w>=0 && w<n){
+        if(colValid && colValid[w]<0.5) break;   // 后染色剔除过的候选，不能获胜
+        if(useInt && ptsInt && w<ptsInt.length && ptsInt[w]<intMin){
+          nIntFiltered++;
+          hidePoint(w);                          // 低强度点必须真隐藏，否则会遮住补位的上色点
+          w=zNext[w];
+          continue;
+        }
+        win[w]=1;
+        break;
+      }
+    }
+  }else{
+    // 兼容旧场景数据：没有深度链时退回逐点判断
+    for(let i=0;i<n;i++){
+      if(colValid && colValid[i]<0.5) continue;
+      if(useInt && ptsInt && i<ptsInt.length && ptsInt[i]<intMin){nIntFiltered++;continue;}
+      win[i]=1;
+    }
+  }
+  for(let i=0;i<n;i++){
+    if(!win[i]){
+      // 低强度点始终真隐藏（避免遮挡补位点）；其他非获胜点按 outMode 处理
+      if(hideMode || (useInt && ptsInt && i<ptsInt.length && ptsInt[i]<intMin)) hidePoint(i);
+      out[3*i]=dp[0]; out[3*i+1]=dp[1]; out[3*i+2]=dp[2]; continue;
+    }
+    let r=colRgbRaw[3*i], g=colRgbRaw[3*i+1], b=colRgbRaw[3*i+2];
+    // 默认 S=1 时保持原图像素色，不做任何拉伸（避免把白板 JPEG 噪声放大成彩色椒盐）
+    // 只有用户主动拉高增益时才放大饱和度，便于观察木门/肤色等微弱色彩
+    if(S>1){
+      const lum=0.299*r+0.587*g+0.114*b;
+      r=lum+(r-lum)*S; g=lum+(g-lum)*S; b=lum+(b-lum)*S;
+    }
+    out[3*i]  =Math.min(1,Math.max(0,r));
+    out[3*i+1]=Math.min(1,Math.max(0,g));
+    out[3*i+2]=Math.min(1,Math.max(0,b));
+  }
+  colRgb=out;
+  lastIntFiltered=nIntFiltered;
+  const tag=document.getElementById('intFilterStat');
+  if(tag) tag.textContent=useInt?('低强度滤除 '+nIntFiltered+' 点'):'低强度过滤已关闭';
+}
+let lastIntFiltered=0;
+function refreshRgb(){ rebuildRgb(); applyView(); }
+let curData=null;
+let rgbAuxInitialized=false;   // RGB 模式辅助元素是否已初始化为默认关闭
+
+function resetCamera(){
+  camera.up.set(0,1,0);        // 恢复 Three.js 默认 up
+  camera.position.set(2.6,1.6,3.4);
+  controls.target.set(1.4,0.2,0.9);
+  controls.update();
+}
+
+// 一键对齐到标定相机光轴：切到 RGB + 隐藏场外点，使上色点重建成原图画面
+function cameraView(){
+  if(curView!=='rgb') setView('rgb');
+  document.getElementById('outMode').value='hide';
+  refreshRgb();
+  if(camPose){
+    camera.up.set(camPose.up[0],camPose.up[1],camPose.up[2]);
+    camera.position.set(camPose.pos[0],camPose.pos[1],camPose.pos[2]);
+    controls.target.set(camPose.target[0],camPose.target[1],camPose.target[2]);
+    controls.update();
+    document.getElementById('pillView').textContent='视图：相机视角（图像重建）';
+  }else{
+    resetCamera();
+    alert('当前后端未提供相机位姿 camera_pose，请重启 GUI 服务加载新代码。');
+  }
+}
+
+function makeSegments(arr,color){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(arr),3));
+  const m=new THREE.LineBasicMaterial({color,transparent:true,opacity:0.9});
+  return new THREE.LineSegments(g,m);
+}
+function makeSpheres(arr,color,r=0.028){
+  const g=new THREE.Group();
+  const geo=new THREE.SphereGeometry(r,16,12);
+  const mat=new THREE.MeshBasicMaterial({color});
+  const p=triplets(arr);
+  for(const c of p){const s=new THREE.Mesh(geo,mat);s.position.set(c[0],c[1],c[2]);g.add(s);}
+  return g;
+}
+
+function clearScene(){
+  for(const k of Object.keys(groups)){ if(groups[k]) scene.remove(groups[k]); }
+  groups={};
+  if(cloud){scene.remove(cloud);cloud=null;}
+  zHead=null; zNext=null;   // 新场景若没有深度链，回退到逐点判断
+}
+
+function applyView(){
+  const isCalib=(curView==='calib');
+  if(cloud && colInt && colRgb){
+    const col=isCalib?colInt:colRgb;
+    // 就地更新同一个 BufferAttribute：替换 attribute 在部分 Three.js 版本不会刷新已上传的 GPU buffer，
+    // 导致切到 RGB 后仍显示旧的强度伪彩（红绿噪点）。就地写 array + needsUpdate 保证立即生效。
+    const attr=cloud.geometry.getAttribute('color');
+    if(attr && attr.array.length===col.length){
+      attr.array.set(col);
+      attr.needsUpdate=true;
+    }else{
+      cloud.geometry.setAttribute('color',new THREE.BufferAttribute(col,3));
+    }
+    // 坐标同样就地更新：RGB 视图用移走隐藏点的副本，几何校验视图恢复全部点。
+    // 用同一个 attribute 就地写 array + needsUpdate，避免替换 attribute 导致 GPU 不刷新。
+    if(posBase && posRgb){
+      const pa=cloud.geometry.getAttribute('position');
+      if(pa && pa.array.length===posBase.length){
+        pa.array.set(isCalib?posBase:posRgb);
+        pa.needsUpdate=true;
+      }
+    }
+  }
+  // 辅助元素显隐：几何校验全开；RGB 模式按用户勾选决定（默认关掉更干净）
+  const showAux=isCalib;
+  const ck={
+    frustum:document.getElementById('ckFrustum').checked,
+    rings:document.getElementById('ckRings').checked,
+    boardOutline:document.getElementById('ckBoardOutline').checked,
+    spheres:document.getElementById('ckSpheres').checked,
+    err:document.getElementById('ckErr').checked,
+    axes:document.getElementById('ckAxes').checked,
+  };
+  for(const k of Object.keys(groups)){
+    // 几何校验：按勾选显示；RGB 模式：默认关闭辅助元素，若用户主动勾选才显示
+    groups[k].visible = ck[k];
+  }
+  // RGB 模式首次进入时把辅助元素默认取消勾选，得到干净的纯彩色点云
+  if(!isCalib && !rgbAuxInitialized){
+    ['ckFrustum','ckRings','ckBoardOutline','ckSpheres','ckErr','ckAxes'].forEach(id=>document.getElementById(id).checked=false);
+    ['frustum','rings','boardOutline','spheres','err','axes'].forEach(k=>{if(groups[k])groups[k].visible=false;});
+    rgbAuxInitialized=true;
+  }
+  if(isCalib && !rgbAuxInitialized){
+    ['ckFrustum','ckRings','ckBoardOutline','ckSpheres','ckErr','ckAxes'].forEach(id=>document.getElementById(id).checked=true);
+  }
+  document.getElementById('btnCalib').classList.toggle('active',isCalib);
+  document.getElementById('btnRgb').classList.toggle('active',!isCalib);
+  document.getElementById('pillView').textContent='视图：'+(isCalib?'几何校验':'RGB彩色点云');
+  document.getElementById('viewHint').textContent=isCalib
+    ?'几何校验：强度着色点云 + 视锥 + 圆心球 + 拟合孔环 + 标定板轮廓 + 误差线 + 坐标系'
+    :'RGB彩色点云：全量点云（不做ROI裁剪/不过滤）；逐像素 z-buffer 深度测试——同一 uv 像素只保留离相机最近的点取色，被遮挡远点丢弃（中性灰），杜绝前景/背景串色；勾选下面选项可叠加辅助元素';
+}
+function setView(v){curView=v;applyView();}
+
+function loadScene(bag, keepCamera){
+  if(!bag) return;
+  document.getElementById('loading').style.display='flex';
+  document.getElementById('errBox').style.display='none';
+  const qs=new URLSearchParams(location.search);
+  const mp=qs.get('max_points');
+    const du=parseFloat(document.getElementById('uvDu').value)||0;
+    const dv=parseFloat(document.getElementById('uvDv').value)||0;
+    const modeEl=document.getElementById('colorMode');
+    const mode=modeEl?modeEl.value:'accum';
+    const dly=parseFloat(document.getElementById('delaySlider').value)||0;
+    // 只有 sync 且滑杆没拉到最大（=全部）时才传 delay，避免无意义的重算
+    const delayParam=(mode==='sync' && dly>0 && dly<curDuration-0.01)?'&delay='+dly:'';
+    const url='/api/scene?bag='+encodeURIComponent(bag)+(mp?'&max_points='+encodeURIComponent(mp):'')+
+            '&du='+du+'&dv='+dv+'&mode='+mode+delayParam;
+  fetch(url)
+    .then(r=>r.json().then(d=>({ok:r.ok,d})))
+    .then(({ok,d})=>{
+      if(!ok||d.error) throw new Error(d.error||'load failed');
+      curData=d;
+      camPose=(d.meta && d.meta.camera_pose) || null;  // 保存相机位姿供"相机视角"按钮使用
+      clearScene();
+      const pts=f32(d.pts);
+      posBase=pts; posRgb=new Float32Array(pts);   // 原始坐标 + RGB 视图副本（隐藏点移出视锥）
+      colInt=f32(d.col_int); colRgbRaw=f32(d.col_rgb);
+      colValid=d.rgb_valid ? f32(d.rgb_valid) : null;
+      zHead=d.zhead ? f32(d.zhead) : null;
+      zNext=d.znext ? i32(d.znext) : null;
+      ptsInt=d.intensity ? f32(d.intensity) : null;
+      rebuildRgb();
+      const g=new THREE.BufferGeometry();
+      g.setAttribute('position',new THREE.BufferAttribute(
+        new Float32Array(curView==='calib'?posBase:posRgb),3));
+      // 颜色/坐标 attribute 只创建一次，之后由 applyView 就地更新（见 applyView 注释）
+      const initCol=(curView==='calib'?colInt:colRgb);
+      g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(initCol),3));
+      cloud=new THREE.Points(g,new THREE.PointsMaterial({size:2.0,vertexColors:true,sizeAttenuation:false}));
+      cloud.frustumCulled=false;   // 隐藏点坐标在视锥外，避免包围球异常把整片点云剔除
+      scene.add(cloud);
+
+      groups.frustum=makeSegments(f32(d.frustum),0x4fc3f7);
+      groups.rings=makeSegments(f32(d.rings),0x26c6da);
+      // 标定板矩形轮廓（黄）：由 4 个检测圆心拟合板面得到，旧后端未提供时跳过
+      if(d.board_outline) groups.boardOutline=makeSegments(f32(d.board_outline),0xffee58);
+      groups.err=makeSegments(f32(d.err_lines),0xff7043);
+      groups.axes=new THREE.Group();
+      groups.axes.add(makeSegments(f32(d.axes_lidar),0x888888));
+      groups.axes.add(makeSegments(f32(d.axes_cam),0xffca28));
+      groups.spheres=new THREE.Group();
+      groups.spheres.add(makeSpheres(f32(d.spheres_lidar),0x4caf50,0.028));
+      groups.spheres.add(makeSpheres(f32(d.spheres_cam),0xef5350,0.020));
+      for(const k of Object.keys(groups)) scene.add(groups[k]);
+
+      const m=d.meta;
+      document.getElementById('infoSec').style.display='block';
+      document.getElementById('infoRms').textContent=m.rms_px.toFixed(2)+' px';
+      if(m.color_mode && document.getElementById('colorMode')) document.getElementById('colorMode').value=m.color_mode;
+      if(m.intensity_min_default!=null && document.getElementById('intMin')){
+        document.getElementById('intMin').value=m.intensity_min_default;
+        document.getElementById('intMinVal').textContent=m.intensity_min_default;
+      }
+      if(m.use_intensity_filter!=null && document.getElementById('ckIntFilter'))
+        document.getElementById('ckIntFilter').checked=m.use_intensity_filter;
+      // 后端默认值可能与 HTML 初始不一致，同步后按最终控件状态重算一次颜色
+      rebuildRgb();
+      let info=m.n_points+' / '+m.n_rgb+'（全量'+m.n_total+'） · '+
+               (m.color_mode==='sync'?'逐帧同步':'累计+单图');
+      if(m.frame_sync && m.frame_stats){
+        const fs=m.frame_stats;
+        const tot=fs.n_frames_all&&fs.n_frames_all!==fs.n_frames?('/'+fs.n_frames_all):'';
+        info='帧同步 '+fs.n_frames+tot+'帧/'+fs.n_images+'图 · 窗口'+
+             fs.used_s.toFixed(1)+'s · 显示'+m.n_points+' · 上色'+
+             (m.n_valid!=null?m.n_valid:m.n_rgb)+' · 配对Δt中位'+
+             fs.pair_dt_median_ms.toFixed(0)+'ms';
+      } else {
+        info+= (m.use_zbuffer?' · 深度剔除'+m.n_occluded:'')+
+               (m.use_behind_cleanup?' · 物体后染色剔除'+m.n_behind:'');
+      }
+      if(lastIntFiltered) info+=' · 低强度滤除'+lastIntFiltered;
+      document.getElementById('infoPts').textContent=info;
+      const uv=m.uv_offset||[0,0];
+      document.getElementById('uvInfo').textContent='UV偏移 ('+uv[0]+','+uv[1]+')';
+      document.getElementById('pillScene').textContent='场景：'+bag.slice(-14)+
+        ((uv[0]||uv[1])?' · UV('+uv[0]+','+uv[1]+')':'');
+      document.getElementById('sceneStat').textContent='已加载 ✓';
+      document.getElementById('loading').style.display='none';
+      applyView();
+      if(!keepCamera) resetCamera();  // 调 uv 时保留视角，方便原地对比映射变化
+    })
+    .catch(e=>{
+      document.getElementById('loading').style.display='none';
+      const box=document.getElementById('errBox');box.style.display='block';box.textContent='错误: '+e.message;
+    });
+}
+
+// 依据场景可用时长设置 delay 滑杆范围（拉到最大 = 使用全部帧）
+function updateDelayLabel(){
+  const v=parseFloat(document.getElementById('delaySlider').value)||0;
+  document.getElementById('delayVal').textContent=
+    (v>=curDuration-0.01)?('全部（'+curDuration.toFixed(1)+' s）'):(v.toFixed(1)+' s');
+}
+function setDelayRange(bag){
+  const s=sceneMeta[bag]||{};
+  const dur=Math.max(0.5, Number(s.sync_duration_s)||0);
+  curDuration=dur;
+  const sl=document.getElementById('delaySlider');
+  const top=Math.ceil(dur*2)/2;      // 对齐 step=0.5，保证拉满时代表"全部"
+  sl.max=String(top); sl.value=String(top);
+  updateDelayLabel();
+}
+
+function initScenes(){
+  const qs=new URLSearchParams(location.search);
+  const wantView=qs.get('view'); if(wantView==='rgb'||wantView==='calib'){curView=wantView;applyView();}
+  const wantBag=qs.get('bag');
+  // URL 可指定初始 UV 偏移：?du=10&dv=-5
+  if(qs.has('du')) document.getElementById('uvDu').value=qs.get('du');
+  if(qs.has('dv')) document.getElementById('uvDv').value=qs.get('dv');
+  fetch('/api/scenes').then(r=>r.json()).then(d=>{
+    const sel=document.getElementById('sceneSel');sel.innerHTML='';
+    const ready=d.scenes.filter(s=>s.ready);
+    sceneMeta={};
+    for(const s of ready){
+      sceneMeta[s.bag]=s;
+      const o=document.createElement('option');o.value=s.bag;o.textContent=s.bag.slice(-14);sel.appendChild(o);
+    }
+    sel.onchange=()=>{ setDelayRange(sel.value); loadScene(sel.value); };
+    if(ready.length){
+      const def=ready.find(s=>s.bag===wantBag)||ready.find(s=>s.bag.includes('28_52'))||ready[0];
+      sel.value=def.bag; setDelayRange(def.bag); loadScene(def.bag);
+    }else{
+      document.getElementById('loading').textContent='没有可用场景数据，请先运行 bag_extract.py 抽取数据';
+    }
+  }).catch(e=>{document.getElementById('loading').textContent='无法连接后端: '+e.message;});
+}
+
+// 控件事件
+document.getElementById('ptSize').oninput=e=>{
+  const v=parseFloat(e.target.value);
+  document.getElementById('ptSizeVal').textContent=v.toFixed(1);
+  if(cloud) cloud.material.size=v;
+};
+for(const id of ['ckFrustum','ckRings','ckSpheres','ckErr','ckAxes']){
+  document.getElementById(id).onchange=applyView;
+}
+// 颜色增强 / 视场外点云：即时重算显示色，不重新请求后端
+document.getElementById('satGain').oninput=e=>{
+  document.getElementById('satVal').textContent=parseFloat(e.target.value).toFixed(1)+'×';
+  refreshRgb();
+};
+document.getElementById('outMode').onchange=refreshRgb;
+// 低强度过滤：拖动/切换即时重算颜色，不重新请求后端
+document.getElementById('ckIntFilter').onchange=refreshRgb;
+document.getElementById('intMin').oninput=e=>{
+  document.getElementById('intMinVal').textContent=e.target.value;
+  refreshRgb();
+};
+// 着色方案切换：重新请求后端（保留当前视角，原地对比两种方案）
+document.getElementById('colorMode').onchange=()=>loadScene(document.getElementById('sceneSel').value,true);
+// 叠加时间窗口：拖动即时更新标签，松手后重载场景（保留当前视角）
+document.getElementById('delaySlider').oninput=updateDelayLabel;
+document.getElementById('delaySlider').onchange=()=>loadScene(document.getElementById('sceneSel').value,true);
+// UV 偏移：应用时重新请求映射（保留当前视角，原地对比）；支持回车
+function applyUv(){ loadScene(document.getElementById('sceneSel').value, true); }
+document.getElementById('uvApply').onclick=applyUv;
+['uvDu','uvDv'].forEach(id=>document.getElementById(id).addEventListener('keydown',e=>{
+  if(e.key==='Enter') applyUv();
+}));
+document.getElementById('uvReset').onclick=()=>{
+  document.getElementById('uvDu').value=0;
+  document.getElementById('uvDv').value=0;
+  applyUv();
+};
+
+function resize(){
+  const st=document.getElementById('stage');
+  const w=st.clientWidth,h=st.clientHeight;
+  renderer.setSize(w,h,false);
+  camera.aspect=w/h;camera.updateProjectionMatrix();
+}
+window.addEventListener('resize',resize);
+
+function animate(){
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene,camera);
+}
+resize();resetCamera();animate();initScenes();
+</script>
+</body>
+</html>

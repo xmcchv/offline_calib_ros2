@@ -1,0 +1,1542 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>相机-雷达离线标定 GUI</title>
+<style>
+  :root{ --bg:#f5f6f8; --panel:#fff; --line:#e2e5ea; --accent:#2563eb; --accent2:#0ea5e9;
+         --text:#1f2937; --muted:#6b7280; --ok:#16a34a; --err:#dc2626; }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Microsoft YaHei",-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+  header{background:linear-gradient(90deg,#1e3a8a,#2563eb);color:#fff;padding:14px 24px;display:flex;align-items:center;justify-content:space-between}
+  header h1{font-size:18px;margin:0;font-weight:600}
+  header .sub{font-size:12px;opacity:.85}
+  .wrap{display:grid;grid-template-columns:340px 1fr;gap:16px;padding:16px;max-width:1500px;margin:0 auto}
+  /* 阶段⓪/①/②：左右栏各自纵向滚动，高度由 fitWrapColumns() 按视口设置 */
+  .stage>.wrap{align-items:start;min-height:0}
+  .stage>.wrap>div{height:100%;min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:6px;padding-bottom:16px;scrollbar-gutter:stable}
+  .stage>.wrap>div::-webkit-scrollbar{width:8px}
+  .stage>.wrap>div::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px}
+  .stage>.wrap>div::-webkit-scrollbar-track{background:transparent}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+  .card h2{font-size:14px;margin:0 0 12px;display:flex;align-items:center;gap:8px;color:#111827}
+  .card h2 .badge{background:var(--accent);color:#fff;border-radius:10px;padding:1px 8px;font-size:11px}
+  label{display:block;color:var(--muted);font-size:12px;margin:8px 0 3px}
+  input[type=text],input[type=number],select{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-family:Consolas,monospace;font-size:12px;background:#fff}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  button{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:13px;cursor:pointer;font-weight:500}
+  button:hover{background:#1d4ed8}
+  button.secondary{background:#e5e7eb;color:#374151}
+  button.secondary:hover{background:#d1d5db}
+  button.green{background:var(--ok)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .btnrow{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .baglist{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+  .bagitem{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line);cursor:pointer}
+  .bagitem:last-child{border-bottom:0}
+  .bagitem:hover{background:#f9fafb}
+  .bagitem input{margin:0}
+  .bagitem .name{flex:1;font-family:Consolas,monospace;font-size:12px}
+  .bagitem .tag{font-size:10px;padding:1px 6px;border-radius:8px;background:#dbeafe;color:#1d4ed8}
+  .bagitem .tag.no{background:#fee2e2;color:#b91c1c}
+  .logbox{background:#0f172a;color:#94a3b8;border-radius:8px;padding:12px;height:340px;overflow:auto;font-family:Consolas,monospace;font-size:11.5px;line-height:1.55;white-space:pre-wrap}
+  .logbox .ok{color:#4ade80} .logbox .er{color:#f87171}
+  .tabs{display:flex;gap:4px;border-bottom:2px solid var(--line);margin-bottom:12px}
+  .tab{padding:7px 14px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;color:var(--muted)}
+  .tab.active{color:var(--accent);border-color:var(--accent);font-weight:600}
+  /* ---- 阶段②：两种外参方法选项卡 ---- */
+  .methodtabs{display:flex;gap:6px;margin:0 0 14px;background:#e5e7eb;padding:4px;border-radius:9px;position:sticky;top:0;z-index:10}
+  .methodtabs .mtab{flex:1;text-align:center;padding:9px 6px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:600;color:#4b5563;white-space:nowrap;transition:.15s}
+  .methodtabs .mtab:hover{background:#fff}
+  .methodtabs .mtab.active{background:#fff;color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.10)}
+  .methodtabs .mtab[data-m="b"].active{color:#0369a1}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{border:1px solid var(--line);padding:6px 8px;text-align:left}
+  th{background:#f3f4f6;font-weight:600}
+  td.num{font-family:Consolas,monospace;text-align:right}
+  .matrix{font-family:Consolas,monospace;font-size:12.5px;background:#f8fafc;padding:12px;border-radius:6px;line-height:1.7;overflow:auto}
+  .kpi{display:flex;gap:14px;margin-bottom:14px}
+  .kpi .box{flex:1;background:linear-gradient(135deg,#eff6ff,#dbeafe);border-radius:8px;padding:12px 16px}
+  .kpi .box .v{font-size:22px;font-weight:700;color:var(--accent)}
+  .kpi .box .l{font-size:11px;color:var(--muted);margin-top:2px}
+  .imggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+  .imgcard{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .imgcard img{width:100%;display:block}
+  .imgcard .cap{padding:6px 10px;font-size:11px;color:var(--muted);background:#f9fafb}
+  .hint{background:#fffbeb;border-left:3px solid #f59e0b;padding:8px 12px;font-size:12px;color:#92400e;border-radius:4px;margin:8px 0}
+  .spin{display:inline-block;width:12px;height:12px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:s 1s linear infinite;vertical-align:middle}
+  @keyframes s{to{transform:rotate(360deg)}}
+  .hidden{display:none}
+  /* ---- 流水线步骤条 ---- */
+  .stepper{display:flex;align-items:center;justify-content:center;gap:8px;padding:14px 16px 2px;max-width:1500px;margin:0 auto;flex-wrap:wrap}
+  .stepper .step{padding:9px 20px;border:1px solid var(--line);border-radius:22px;background:#fff;color:var(--muted);cursor:pointer;font-size:13px;font-weight:500;white-space:nowrap;transition:.15s}
+  .stepper .step:hover{border-color:#93c5fd}
+  .stepper .step.active{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 2px 8px rgba(37,99,235,.25)}
+  .stepper .step.done{background:#dbeafe;border-color:#93c5fd;color:#1d4ed8}
+  .stepper .arw{color:#9ca3af;font-size:15px}
+  .stage{max-width:1500px;margin:0 auto}
+  .stage-intro{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:9px 14px;margin:12px 16px 0;font-size:12px;color:#1e40af;line-height:1.6}
+  .stage3{padding:14px 16px;max-width:1500px;margin:0 auto}
+  .preview-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+  .preview-grid img{width:100%;border:1px solid var(--line);border-radius:6px;display:block;background:#0f172a}
+  .src-switch{display:flex;gap:6px;margin-bottom:10px}
+  .src-switch button{flex:1;padding:7px;font-size:12px}
+  .src-switch button.on{background:var(--accent)}
+  .src-switch button:not(.on){background:#e5e7eb;color:#374151}
+  .src-switch button:not(.on):hover{background:#d1d5db}
+  .kpi.small .box .v{font-size:17px}
+  /* ---- bag 根目录配置行 ---- */
+  .pathcfg{display:flex;gap:6px;align-items:flex-end;margin-bottom:10px}
+  .pathcfg input{flex:1;min-width:0}
+  .pathcfg button{white-space:nowrap;padding:6px 10px;font-size:12px}
+  .pathcfg .cur{font-size:10px;color:#6b7280;font-family:Consolas,monospace;margin-top:3px;word-break:break-all}
+  /* ---- bag 多选列表（内参来源） ---- */
+  .baglist.small{max-height:170px}
+  .bagitem.sel-on{background:#eff6ff}
+  .selhint{font-size:11px;color:var(--muted);margin:4px 0}
+  /* ---- 阶段② 抽取话题人工确认 ---- */
+  .topicbox{border:1px dashed #93c5fd;background:#f8fbff;border-radius:8px;padding:10px;margin-top:10px}
+  .topicbox .topichead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .topicbox .topichead b{font-size:12px;color:#1e40af}
+  .topicbox .topichead button{padding:5px 9px;font-size:11px;white-space:nowrap}
+  .topicmsg{font-size:11.5px;line-height:1.55;padding:7px 10px;border-radius:4px;margin:8px 0}
+  .topicmsg.ok{background:#f0fdf4;border-left:3px solid var(--ok);color:#166534}
+  .topicmsg.warn{background:#fef2f2;border-left:3px solid var(--err);color:#991b1b}
+  .topiclist{max-height:150px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:#fff;margin-top:8px}
+  .topiclist .topicitem{display:flex;align-items:center;gap:6px}
+  .topiclist .topicitem span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topiclist .topicitem button{padding:2px 6px;font-size:10px;background:#dbeafe;color:#1d4ed8}
+  /* ---- 阶段⓪ 数据采集 ---- */
+  .checkline{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:6px 0}
+  .checkline input{width:auto;margin:0}
+  .topicitem{padding:5px 9px;font-family:Consolas,monospace;font-size:11.5px;border-bottom:1px solid var(--line);cursor:pointer}
+  .topicitem:hover{background:#eff6ff;color:var(--accent)}
+  .topicitem .ty{color:#9ca3af;margin-left:6px}
+  /* ---- 图片放大预览（lightbox，覆盖所有 img，含动态生成） ---- */
+  .lightbox{position:fixed;inset:0;z-index:3000;background:rgba(8,12,18,.9);display:flex;flex-direction:column;color:#e5e7eb}
+  .lightbox[hidden]{display:none}
+  .lb-top{display:flex;align-items:center;gap:12px;padding:10px 16px;background:rgba(0,0,0,.35);font-size:13px;flex:none}
+  .lb-top #lbCaption{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lb-top #lbCounter{font-size:12px;color:#9ca3af;flex:none}
+  .lb-stage{position:relative;flex:1;overflow:hidden;touch-action:none;cursor:grab}
+  .lb-stage.dragging{cursor:grabbing}
+  .lb-stage img{position:absolute;max-width:none;transform-origin:center center;user-select:none;-webkit-user-drag:none;background:#0f172a;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+  .lb-tools{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px;background:rgba(0,0,0,.35);font-size:12px;flex:none;flex-wrap:wrap}
+  .lb-tools button,.lb-top button{font-family:inherit;font-size:12px;color:#e5e7eb;background:#263244;border:1px solid #445069;border-radius:6px;padding:5px 11px;cursor:pointer}
+  .lb-tools button:hover,.lb-top button:hover{background:#35445c}
+  .lb-tools button:disabled{opacity:.4;cursor:default}
+  .lb-tools #lbZoom{min-width:52px;text-align:center;color:#cbd5e1;font-variant-numeric:tabular-nums}
+  .lb-hint{color:#9ca3af;font-size:11px;padding:0 6px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>相机-雷达离线标定工作台 · ROS2</h1>
+    <span class="sub">rosbag2(db3) · 带畸变内参 · 多场景联合标定 · 重投影校验 · 交互式 3D</span>
+  </div>
+</header>
+<!-- 流水线步骤条 -->
+<div class="stepper">
+  <div class="step active" data-s="0" onclick="switchStage(0)">⓪ 数据采集</div>
+  <span class="arw">→</span>
+  <div class="step" data-s="1" onclick="switchStage(1)">① 相机内参标定</div>
+  <span class="arw">→</span>
+  <div class="step" data-s="2" onclick="switchStage(2)">② 相机-雷达外参标定</div>
+  <span class="arw">→</span>
+  <div class="step" data-s="3" onclick="switchStage(3)">③ 可视化检验</div>
+</div>
+
+<!-- ============ 阶段⓪：数据采集 ============ -->
+<div class="stage" id="stage-0">
+  <div class="stage-intro">
+    从 ROS2 采集原始数据：① 用 <b>ros2 bag record</b> 录制相机图像 + 雷达点云（可追加话题、camera_info、tf）；
+    ② 从实时话题 / bag / 图片文件夹挑出合格棋盘格图。两个任务都由独立脚本在后台执行，
+    实际订阅与可视化由脚本内的 ROS2 库完成，GUI 只负责配置、启停和日志。产物直接进入后续标定阶段。
+  </div>
+  <div class="wrap">
+    <div>
+      <div class="card">
+        <h2><span class="badge">0</span>ROS2 连接 / 话题发现</h2>
+        <div class="grid2">
+          <div>
+            <label>运行方式</label>
+            <select id="acqRunner" onchange="toggleAcqRunner()">
+              <option value="local">本机（已配置 ROS2 环境）</option>
+              <option value="ssh">远端 SSH 主机</option>
+            </select>
+          </div>
+          <div>
+            <label>setup.bash（可选，采集前 source）</label>
+            <input type="text" id="acqRosSetup" placeholder="/opt/ros/humble/setup.bash">
+          </div>
+        </div>
+        <div id="acqSshBox" class="hidden">
+          <label>SSH 目标（user@host）</label>
+          <input type="text" id="acqSsh" placeholder="user@robot">
+          <label>远端脚本目录（默认 ~/offline_calib_ros2/scripts）</label>
+          <input type="text" id="acqRemoteScript" placeholder="~/offline_calib_ros2/scripts">
+        </div>
+        <div class="btnrow" style="margin-top:10px">
+          <button class="secondary" id="btnTopics" onclick="discoverTopics()">刷新 ROS2 话题列表</button>
+        </div>
+        <div class="baglist small" id="topicList" style="margin-top:8px">
+          <div style="padding:12px;color:#999">尚未发现话题</div>
+        </div>
+        <div class="hint">点击话题可填入最近聚焦的话题输入框。无 ROS2 环境时也可先手动填写话题名（后续 bag/文件夹模式不依赖 ROS2）。</div>
+      </div>
+
+      <div class="card">
+        <h2><span class="badge">1</span>录制相机 / 雷达 bag</h2>
+        <label>图像话题（必填）</label>
+        <input type="text" id="recImageTopic" placeholder="/business_vis_image_raw" onfocus="acqFocus=this.id">
+        <label>点云话题（必填）</label>
+        <input type="text" id="recCloudTopic" placeholder="/points2" onfocus="acqFocus=this.id">
+        <label>追加录制话题（逗号或空格分隔，可留空）</label>
+        <input type="text" id="recExtraTopics" placeholder="/vlm_obstacle_detections" onfocus="acqFocus=this.id">
+        <div class="grid2">
+          <label class="checkline"><input type="checkbox" id="recWithCameraInfo"> 录制 camera_info</label>
+          <label class="checkline"><input type="checkbox" id="recWithTf"> 录制 tf / tf_static</label>
+        </div>
+        <div id="recCameraBox" class="hidden">
+          <label>camera_info 话题</label>
+          <input type="text" id="recCameraTopic" value="/camera_info" onfocus="acqFocus=this.id">
+        </div>
+        <div class="grid2">
+          <div><label>输出 bag 名（留空自动生成）</label><input type="text" id="recOutput" placeholder="rosbag2_时间"></div>
+          <div><label>录制秒数（0 = 手动点停止）</label><input type="number" id="recDuration" value="0" min="0" step="1"></div>
+        </div>
+        <div class="btnrow">
+          <button class="green" id="btnRecord" onclick="startRecord()">▶ 开始录制</button>
+          <button class="secondary" id="btnStopRecord" onclick="stopAcquire()">停止</button>
+        </div>
+        <div class="hint">写入 bag 根目录（阶段①可配置），sqlite3 格式，录制完成后在阶段②/①的列表里点「刷新」即可看到。</div>
+      </div>
+
+      <div class="card">
+        <h2><span class="badge">2</span>棋盘格图像采集</h2>
+        <div class="src-switch">
+          <button id="acqSrcTopic" class="on" onclick="setAcqSource('topic')">实时话题</button>
+          <button id="acqSrcBag" onclick="setAcqSource('bag')">来自 Bag</button>
+          <button id="acqSrcFolder" onclick="setAcqSource('folder')">图片文件夹</button>
+        </div>
+        <div id="acqPaneTopic">
+          <label>图像话题</label>
+          <input type="text" id="acqImageTopic" placeholder="/business_vis_image_raw" onfocus="acqFocus=this.id">
+          <div class="hint">该模式由脚本内部使用 rclpy + cv_bridge 订阅并弹出 OpenCV 预览窗口（ESC / q 也可退出）。需在运行脚本的机器上具备 ROS2 与图形界面。</div>
+        </div>
+        <div id="acqPaneBag" class="hidden">
+          <label>选择 bag</label>
+          <select id="acqBagSel"><option value="">-- 选择 --</option></select>
+          <div class="selhint">从该 bag 的图像话题中自动挑出棋盘格清晰的帧，纯 Python 读取，不需 ROS2。</div>
+        </div>
+        <div id="acqPaneFolder" class="hidden">
+          <label>图片文件夹路径</label>
+          <input type="text" id="acqFolder" placeholder="例如 D:\datasets\calib_imgs_in">
+        </div>
+        <div class="grid2" style="margin-top:8px">
+          <div><label>内角点列数</label><input type="number" id="acqCols" value="7" min="3"></div>
+          <div><label>内角点行数</label><input type="number" id="acqRows" value="4" min="3"></div>
+        </div>
+        <div class="grid2">
+          <div><label>最多保存张数</label><input type="number" id="acqMaxImages" value="30" min="1"></div>
+          <div><label>最短间隔（秒，0=不限）</label><input type="number" id="acqInterval" value="0" min="0" step="0.5"></div>
+        </div>
+        <label class="checkline"><input type="checkbox" id="acqNoWindow"> 后台运行（不弹 OpenCV 预览窗口）</label>
+        <div class="btnrow">
+          <button class="green" id="btnCollectChess" onclick="startChessboard()">▶ 开始采集</button>
+          <button class="secondary" id="btnStopChess" onclick="stopAcquire()">停止</button>
+        </div>
+        <div class="hint">结果写入 data/calib_imgs/ 与 data/calib_marked/，不覆盖已有编号；采集完成后自动刷新阶段①的来源列表。</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>采集日志</h2>
+        <div class="btnrow" style="margin:0 0 8px">
+          <span id="acqStatus" style="color:var(--muted);font-size:12px">就绪</span>
+        </div>
+        <div class="logbox" id="acqLog" style="height:460px">等待操作…</div>
+        <div class="hint" style="margin-top:8px">录制与棋盘格采集互斥（共用一套后台任务）。采集完成后可切到「① 相机内参标定」直接用新图像，或到「② 外参标定」刷新 bag 列表。</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 阶段①：相机内参标定 ============ -->
+<div class="stage hidden" id="stage-1">
+  <div class="stage-intro">
+    用棋盘格图像标定相机内参 K 与畸变 D（张氏标定法）。图像来自 rosbag2 的图像话题或本地图片文件夹；
+    标定完成后在右侧点「应用到外参标定」，结果即作为第②步的输入内参。默认棋盘格 <b>7×4 内角点、方格 0.08m</b>（可按实物修改）。
+  </div>
+  <div class="wrap">
+    <div>
+      <div class="card">
+        <h2>⚙ Bag 加载根目录（内参 / 外参共用）</h2>
+        <div class="pathcfg">
+          <input type="text" id="bagRootInput" placeholder="rosbag2 父目录绝对路径，例如 D:\datasets\rosbag2">
+          <button class="secondary" onclick="applyBagRoot()">应用</button>
+          <button class="secondary" onclick="resetBagRoot()">默认</button>
+        </div>
+        <div class="cur" id="bagRootCur">当前：-</div>
+        <div class="hint">内参取图与外参抽取都从此目录扫描 bag（目录下每个含 .db3 的子目录即一个 rosbag2）。可留空用内置默认目录；改后两阶段列表同步刷新并持久化。</div>
+      </div>
+
+      <div class="card">
+        <h2><span class="badge">1</span>标定图像来源</h2>
+        <div class="src-switch">
+          <button id="srcBagBtn" class="on" onclick="setIntrinsicSource('bag')">来自 Bag 包（可多选）</button>
+          <button id="srcFolderBtn" onclick="setIntrinsicSource('folder')">图片文件夹</button>
+        </div>
+        <div id="srcBagPane">
+          <label>选择 rosbag2（可多选，合并所有 bag 的图像）</label>
+          <div class="btnrow" style="margin:0 0 6px">
+            <button class="secondary" onclick="selAllIntriBags(true)">全选</button>
+            <button class="secondary" onclick="selAllIntriBags(false)">全不选</button>
+            <button class="secondary" onclick="loadIntrinsicSources()">刷新</button>
+          </div>
+          <div class="baglist small" id="intriBagList"><div style="padding:12px;color:#999">加载中…</div></div>
+          <div class="selhint" id="intriBagHint">已选 0 个 bag</div>
+          <div class="hint" style="margin-top:8px">勾选多个 bag 时，会把各包图像话题的帧合并后统一做棋盘格标定（name 带包名前缀，跨包视角更丰富，畸变更可观测）。需与当前相机内参一致。</div>
+        </div>
+        <div id="srcFolderPane" class="hidden">
+          <label>图片文件夹路径（绝对路径）</label>
+          <input type="text" id="intriFolder" placeholder="例如 D:\...\calib_imgs">
+          <label>或选择已发现的目录</label>
+          <select id="intriFolderSel"></select>
+          <div class="hint" style="margin-top:8px">支持 png/jpg/jpeg/bmp/tif。建议 15~30 张、覆盖不同距离与倾角、棋盘格占画面 &gt;20%。</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span class="badge">2</span>棋盘格参数</h2>
+        <div class="grid2">
+          <div><label>内角点列数 (cols)</label><input type="number" id="cbCols" value="7" min="3"></div>
+          <div><label>内角点行数 (rows)</label><input type="number" id="cbRows" value="4" min="3"></div>
+        </div>
+        <label>方格边长 (m)</label>
+        <input type="number" id="cbSquare" value="0.08" step="0.005" min="0.001">
+        <label>选图方式</label>
+        <div class="src-switch" style="margin-bottom:6px">
+          <button id="cbModeManual" class="on" onclick="setCbMode('manual')">手动指定数量</button>
+          <button id="cbModeAuto" onclick="setCbMode('auto')">自动剔除质量差图像</button>
+        </div>
+        <div id="cbManualBox">
+          <label>最多使用图像数</label>
+          <input type="number" id="cbMaxImg" value="30" min="4" step="1">
+        </div>
+        <div id="cbAutoBox" class="hidden">
+          <label>剔除阈值（重投影误差 px）</label>
+          <input type="number" id="cbAutoThresh" value="1.5" step="0.1" min="0">
+          <div class="hint">用全部候选图标定，迭代剔除「误差 &gt; 2×中位数 且超过此阈值」的帧，取 RMS 最小的子集（至少保留一半）。调小更激进：RMS 更低但内参未必更准。</div>
+        </div>
+        <div class="hint">内角点数 = 黑白格相交的内部点数量，比"方格数"少 1。本工程采集脚本用的是 7×4 内角点、0.08m 方格。</div>
+      </div>
+
+      <div class="card">
+        <button class="green" id="btnIntri" style="width:100%;font-size:15px;padding:11px" onclick="doIntrinsic()">▶ 开始内参标定</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="tabs">
+          <div class="tab active" data-t="intrilog" onclick="switchTab('intrilog')">标定日志</div>
+          <div class="tab" data-t="intriresult" onclick="switchTab('intriresult')">内参结果</div>
+        </div>
+        <div id="tab-intrilog">
+          <div class="btnrow" style="margin:0 0 8px"><span id="intriStatus" style="color:var(--muted);font-size:12px">就绪</span></div>
+          <div class="logbox" id="intriLog" style="height:300px">等待操作…</div>
+        </div>
+        <div id="tab-intriresult" class="hidden">
+          <div id="intriResultBody"><p style="color:#999">尚无内参标定结果，请先运行标定。</p></div>
+          <button class="green" id="btnApplyIntri" style="margin-top:12px;display:none" onclick="applyIntrinsic()">✓ 应用到外参标定（填入第②步 K/D）</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 阶段②：相机-雷达外参标定 ============ -->
+<div class="stage hidden" id="stage-2">
+<div class="wrap">
+  <!-- 左侧：配置 -->
+  <div>
+    <div class="methodtabs">
+      <div class="mtab active" data-m="a" onclick="switchCalibMethod('a')">方法 A · 圆孔自动标定</div>
+      <div class="mtab" data-m="b" onclick="switchCalibMethod('b')">方法 B · 棋盘格平面标定</div>
+    </div>
+
+    <div class="card">
+      <h2><span class="badge">0</span>数据准备 · 选择 Bag 场景</h2>
+      <div class="pathcfg">
+        <input type="text" id="bagRootInput2" placeholder="bag 根目录绝对路径（与内参阶段共用）">
+        <button class="secondary" onclick="applyBagRoot()">应用</button>
+      </div>
+      <div class="cur" id="bagRootCur2">当前：-</div>
+      <div class="btnrow" style="margin:6px 0 8px">
+        <button class="secondary" onclick="selAll(true)">全选</button>
+        <button class="secondary" onclick="selAll(false)">全不选</button>
+        <button class="secondary" onclick="reloadBags()">刷新</button>
+      </div>
+      <div class="baglist" id="baglist"><div style="padding:12px;color:#999">加载中…</div></div>
+
+      <div class="topicbox" id="topicBox">
+        <div class="topichead">
+          <b>抽取话题确认（图像 / 点云）</b>
+          <button class="secondary" id="btnScanTopics" onclick="scanBagTopics()">扫描选中 bag 话题</button>
+        </div>
+        <label>图像话题（Image）</label>
+        <input type="text" id="imgTopic" list="imgTopicOptions" placeholder="例如 /business_aqr300_0_image_raw">
+        <datalist id="imgTopicOptions"></datalist>
+        <label>点云话题（PointCloud2）</label>
+        <input type="text" id="pcTopic" list="pcTopicOptions" placeholder="例如 /points2">
+        <datalist id="pcTopicOptions"></datalist>
+        <div class="topicmsg ok" id="topicMsg" style="display:none"></div>
+        <div class="btnrow" style="margin-top:8px">
+          <button class="secondary" id="btnTopicSuggest" style="flex:1" onclick="applySuggestedTopics()">采用推荐话题</button>
+          <button id="btnTopicConfirm" style="flex:1" onclick="confirmTopics()">✓ 确认话题并保存</button>
+        </div>
+        <div class="topiclist hidden" id="topicListBox"></div>
+        <div class="hint" style="margin-bottom:0">抽取前会逐个 bag 校验这两个话题；<b>不再静默改用其它话题</b>。扫描可列出每个 bag 的实际话题与消息数，点「图像 / 点云」填入。确认结果保存到 config/settings.json，重启后仍生效。</div>
+      </div>
+
+      <div class="btnrow">
+        <button class="secondary" id="btnExtract" onclick="doExtract()">抽取数据</button>
+        <button class="secondary" id="btnAutoCfg" onclick="doAutoCfg()">自动提取配置</button>
+      </div>
+      <div class="hint" style="margin-bottom:0">抽取结果（点云 + 图像）保存到 <code>data/calib_extract/</code>，供后续标定使用。</div>
+    </div>
+
+    <div id="calib-panel-a">
+    <div class="card">
+      <h2><span class="badge">1</span>相机内参 / 畸变</h2>
+      <label>内参 K（fx,0,cx / 0,fy,cy / 0,0,1）</label>
+      <div id="Kbox"></div>
+      <label>畸变 D（k1,k2,p1,p2,k3）</label>
+      <input type="text" id="D" value="0,0,0,0,0">
+      <div class="hint">内参来自第①步棋盘格标定结果 config/intrinsics.json（带畸变 D 非零）；点「自动提取配置」可填入。畸变参与 solvePnP 与投影，请勿随意清零。</div>
+    </div>
+
+    <div class="card">
+      <h2><span class="badge">2</span>标定板几何（ArUco / 圆孔板）</h2>
+      <div class="grid2" id="geomBox"></div>
+      <label>ArUco IDs</label>
+      <input type="text" id="arucoIds" value="1,2,4,3">
+      <div class="btnrow" style="margin-top:6px">
+        <button class="secondary" id="btnAutoAruco" style="flex:1" onclick="autoArucoOrder()">自动识别 ID 顺序（从抽取图像）</button>
+      </div>
+      <div id="arucoOrderInfo" class="hint" style="margin:6px 0 0;display:none"></div>
+      <div class="hint">ID 顺序是「左上、右上、左下、右下」四个槽位的映射，不是编号列表。可点上方按钮从已抽取图像自动识别；本质是枚举 24 种排列、按 solvePnP 重投影误差选最优，识别后请确认 RMS 明显小于次优值。</div>
+    </div>
+
+    <div class="card">
+      <h2><span class="badge">3</span>雷达 ROI 确认</h2>
+      <label>选择 Bag（需先「抽取数据」）</label>
+      <select id="roiBagSel"><option value="">-- 选择场景 --</option></select>
+      <div class="btnrow" style="margin-top:8px">
+        <button class="secondary" id="btnRoiPreview" onclick="doRoiPreview()">生成 ROI 预览（3D 框选）</button>
+      </div>
+      <div id="roiPreviewBox" style="display:none;margin-top:10px">
+        <div id="roiDetect" style="font-size:12px;margin:8px 0"></div>
+        <label>ROI 范围（米） xmin,xmax,ymin,ymax,zmin,zmax</label>
+        <input type="text" id="roiBox" style="font-size:11px">
+        <div class="hint" style="margin:6px 0">3D 视图中<b style="color:#c9a800">黄框</b>=当前 ROI、<b style="color:#f0f">洋红框</b>=自动粗框、<b style="color:#0c0">绿球</b>=4 个孔心。让黄框套住白板、绿球落在孔上；也可直接改上面 6 个数。</div>
+        <div class="btnrow" style="margin-top:6px">
+          <button class="secondary" id="btnRoiOpen" style="flex:1" onclick="openRoi3d()">打开 3D 框选视图</button>
+        </div>
+        <div class="btnrow" style="margin-top:6px">
+          <button id="btnRoiConfirm" style="flex:1" onclick="confirmRoi()">✓ 确认并应用到此 Bag</button>
+          <button class="secondary" id="btnRoiClear" onclick="clearRoi()">清除</button>
+        </div>
+        <div id="roiState" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
+        <details style="margin-top:8px">
+          <summary style="font-size:12px;cursor:pointer;color:var(--muted)">2D 俯视图（备选）</summary>
+          <img id="roiImg" style="width:100%;border:1px solid var(--line);border-radius:6px;display:block;background:#12161c;margin-top:6px">
+        </details>
+      </div>
+      <div class="hint" style="margin-top:8px">相机侧 ArUco 直接调库，稳定；雷达侧 ROI 靠密度峰值+法向拟合，拟合失败（如 bad normal）时会自动给出点云分布初始框，仍可打开 3D 视图人工调整。确认后该 Bag 的 ROI 会覆盖自动值参与标定（自动失败也能用），未确认的仍走自动。</div>
+
+      <div id="roiModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:2000;padding:20px">
+        <div style="background:#fff;border-radius:10px;width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden">
+          <div style="padding:10px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between">
+            <b style="font-size:14px">雷达 ROI 3D 框选 — 拖动滑块调整黄框，完成后点「应用此 ROI」</b>
+            <button class="secondary" onclick="closeRoiModal()" style="width:auto;padding:6px 14px">关闭</button>
+          </div>
+          <iframe id="roi3dFrame" src="about:blank" style="flex:1;border:0;width:100%"></iframe>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>方法 A · 圆孔自动标定 <span class="badge">默认</span></h2>
+      <div class="hint" style="margin-top:0">ArUco + 4 圆孔圆心点对点 SVD，全自动。</div>
+      <button class="green" id="btnCalib" style="width:100%;font-size:15px;padding:11px" onclick="doCalib()">▶ 开始标定</button>
+    </div>
+    </div><!-- /calib-panel-a -->
+
+    <div id="calib-panel-b" class="hidden">
+    <div class="card">
+      <h2><span class="badge" style="background:var(--accent2)">1</span>内参 / 棋盘格规格</h2>
+      <label>内参 K（fx,0,cx / 0,fy,cy / 0,0,1）</label>
+      <div id="cbKbox"></div>
+      <label>畸变 D（k1,k2,p1,p2,k3）</label>
+      <input type="text" id="cbD" value="0,0,0,0,0">
+      <div class="grid2" style="margin-top:8px">
+        <div><label>内角点列数 × 行数</label><input type="text" id="cbPattern" placeholder="7,4"></div>
+        <div><label>方格边长（米）</label><input type="number" id="cbSquare" step="0.001" placeholder="0.08"></div>
+      </div>
+      <div class="hint" style="margin:10px 0 0">这里的 K/D 与棋盘格规格独立保存在 <code>settings.json</code> 的 <code>method_b</code> 区块，与方法 A 的内参互不影响。首次打开自动从 <code>config/intrinsics.json</code> 取初值；改动后点「保存配置」才会持久化。</div>
+      <div class="btnrow" style="margin-top:8px">
+        <button class="secondary" id="btnCbCfgSave" onclick="saveCbExtConfig()" style="flex:1">保存配置（K/D + 棋盘格规格）</button>
+        <button class="secondary" onclick="resetCbExtConfig()">恢复默认</button>
+      </div>
+      <div id="cbCfgMsg" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
+      <div class="selhint" style="margin-top:8px">需棋盘格标定板录制的数据；至少 3 个板面朝向不同的视角。</div>
+    </div>
+
+    <div class="card" style="border-left:3px solid var(--accent2)">
+      <h2>方法 B · 棋盘格平面标定 <span class="badge" style="background:var(--accent2)">备选</span></h2>
+      <div class="hint" style="margin-top:0">不需要圆孔/RANSAC：图像自动检测棋盘格角点求板面位姿，点云上人工点选板面拟合法向，多视角「平面对平面」配准。适合圆孔检测失败（bad normal / rectangle err）的场景。结果保存到 <code>config/calibration_chessboard.json</code>。</div>
+      <div class="btnrow" style="margin-top:8px">
+        <button class="secondary" id="btnCbExtOpen" onclick="openCbExt()">打开 3D 点选板面</button>
+        <button id="btnCbExtSolve" onclick="solveCbExt()">联合求解外参</button>
+      </div>
+      <div id="cbExtState" style="font-size:11px;color:var(--muted);margin-top:8px">已采集视角：0</div>
+      <div id="cbExtResult" style="margin-top:6px"></div>
+    </div>
+    </div><!-- /calib-panel-b -->
+  </div>
+
+  <!-- 右侧：结果 -->
+  <div>
+    <div class="card">
+      <div class="tabs">
+        <div class="tab active" data-t="log" onclick="switchTab('log')">运行日志</div>
+        <div class="tab" data-t="result" onclick="switchTab('result')">标定结果</div>
+        <div class="tab" data-t="images" onclick="switchTab('images')">重投影叠加图</div>
+      </div>
+
+      <div id="tab-log">
+        <div class="btnrow" style="margin:0 0 8px">
+          <span id="statusText" style="color:var(--muted);font-size:12px">就绪</span>
+        </div>
+        <div class="logbox" id="logbox">等待操作…</div>
+      </div>
+
+      <div id="tab-result" class="hidden">
+        <div id="resultBody"><p style="color:#999">尚无结果，请先运行标定。</p></div>
+      </div>
+
+      <div id="tab-images" class="hidden">
+        <div class="imggrid" id="imgGrid"></div>
+        <div class="hint">重投影叠加图在 stage ② 标定完成后自动生成；也可到「③ 可视化检验」查看交互式 3D。</div>
+      </div>
+    </div>
+  </div>
+</div>
+</div><!-- /stage-2 -->
+
+<!-- ============ 阶段③：可视化检验 ============ -->
+<div class="stage hidden" id="stage-3">
+  <div class="stage-intro">
+    检验标定质量：交互式 3D 可视化（几何校验 / RGB 彩色点云 / 相机视角）与重投影叠加图。
+    数据随 stage ② 标定结果自动更新；若刚完成标定请刷新本页。
+  </div>
+  <div class="stage3">
+    <div class="card">
+      <div class="tabs">
+        <div class="tab active" data-t="view3d" onclick="switchTab('view3d')">交互式 3D 可视化</div>
+        <div class="tab" data-t="vizimages" onclick="switchTab('vizimages')">可视化图片输出</div>
+        <div class="tab" data-t="images3" onclick="switchTab('images3')">重投影叠加图</div>
+      </div>
+      <div id="tab-view3d">
+        <div class="hint" style="margin-top:0">鼠标左键旋转 · 滚轮缩放 · 右键平移。可切换「几何校验」与「RGB 彩色点云」两种视图，并支持逐帧同步 / 累计着色与拖动叠加时间窗口。</div>
+        <iframe id="view3dFrame" src="about:blank"
+                style="width:100%;height:680px;border:1px solid var(--line);border-radius:8px;background:#0f1419"></iframe>
+      </div>
+      <div id="tab-vizimages" class="hidden">
+        <div class="card">
+          <h2>静态可视化图片（每场景一张 2×2 复合图）</h2>
+          <div class="btnrow" style="align-items:center;margin-top:0">
+            <span style="font-size:12px;color:var(--muted)">场景</span>
+            <select id="vizBagSel" style="max-width:280px"><option value="">-- 选择 --</option></select>
+            <label class="checkline" style="margin:0"><input type="checkbox" id="vizUseInt" checked> 低强度点不过滤上色</label>
+            <span style="font-size:12px;color:var(--muted)">阈值 <b id="vizIntVal">30</b></span>
+            <input type="range" id="vizIntMin" min="0" max="120" step="1" value="30" style="width:130px">
+            <button id="btnVizOne" onclick="genViz(false)">生成当前场景</button>
+            <button class="secondary" id="btnVizAll" onclick="genViz(true)">生成全部场景</button>
+          </div>
+          <div class="hint">
+            左上：雷达点投影到标定板平面（绿框/绿圈 + 每孔像素/毫米误差）；右上：板面附近点云的相机斜视图；
+            左下：<b>RGB 彩色点云映射</b>（全部点云取色，逐像素 z-buffer；默认开启低强度过滤，去掉板边毛边点的背景色）；
+            右下：原图上的圆心重投影叠加。图片保存在 <code>output/viz_report/</code>。
+          </div>
+          <div class="btnrow" style="margin:6px 0"><span id="vizStatus" style="color:var(--muted);font-size:12px">就绪</span></div>
+          <div class="logbox" id="vizLog" style="height:110px">等待操作…</div>
+          <div class="imggrid" id="vizImages" style="margin-top:12px"></div>
+        </div>
+      </div>
+      <div id="tab-images3" class="hidden">
+        <div class="imggrid" id="imgGrid3"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 图片放大预览（所有 img 通用，含动态生成） ============ -->
+<div id="imgLightbox" class="lightbox" hidden>
+  <div class="lb-top">
+    <span id="lbCaption"></span>
+    <span id="lbCounter"></span>
+    <button id="lbClose" title="关闭 (Esc)">✕ 关闭</button>
+  </div>
+  <div class="lb-stage" id="lbStage"><img id="lbImg" alt="" data-nozoom></div>
+  <div class="lb-tools">
+    <button id="lbPrev" title="上一张 (←)">← 上一张</button>
+    <button id="lbZoomOut" title="缩小">−</button>
+    <span id="lbZoom">100%</span>
+    <button id="lbZoomIn" title="放大">＋</button>
+    <button id="lbReset" title="恢复适应窗口">复位</button>
+    <button id="lbNext" title="下一张 (→)">下一张 →</button>
+    <span class="lb-hint">滚轮缩放 · 拖动平移 · 双击复位 · Esc 关闭</span>
+  </div>
+</div>
+
+<script>
+let CFG = null, BAGS = [], selected = new Set();
+let ROI_DB = {};                 // 人工确认的 ROI: {bag: [xmin,xmax,ymin,ymax,zmin,zmax]}
+let BAG_ROOT = '';               // 当前 bag 根目录（内参/外参共用）
+let INTRI_BAGS = [], intriSelected = new Set();  // 内参阶段的 bag 多选
+const $=id=>document.getElementById(id);
+
+// ---------------- 图片放大预览：document 级事件委托，覆盖所有 img（含动态生成） ----------------
+const LB={box:null,stage:null,img:null,caption:null,counter:null,zoomTag:null,
+          prev:null,next:null,list:[],idx:0,zoom:1,fit:1,dx:0,dy:0,drag:null,moved:false};
+function lbCaptionOf(img){
+  const card=img.closest('.imgcard');
+  const cap=card&&card.querySelector('.cap');
+  return img.getAttribute('data-caption')||img.alt||img.title||
+         (cap?cap.textContent.trim():'');
+}
+function lbApply(){
+  LB.img.style.transform=`translate(${LB.dx}px, ${LB.dy}px) scale(${LB.fit*LB.zoom})`;
+  LB.zoomTag.textContent=Math.round(LB.zoom*100)+'%';
+}
+function lbFit(){
+  LB.zoom=1; LB.dx=0; LB.dy=0;
+  const w=LB.img.naturalWidth||1280, h=LB.img.naturalHeight||720;
+  LB.img.style.width=w+'px'; LB.img.style.height=h+'px';
+  LB.img.style.left='50%'; LB.img.style.top='50%';
+  LB.img.style.marginLeft=(-w/2)+'px'; LB.img.style.marginTop=(-h/2)+'px';
+  const sw=LB.stage.clientWidth||window.innerWidth, sh=LB.stage.clientHeight||window.innerHeight;
+  LB.fit=Math.min(sw*0.94/w, sh*0.94/h, 1);
+  lbApply();
+}
+function lbShow(){
+  const img=LB.list[LB.idx];
+  if(!img) return;
+  LB.img.onload=lbFit;
+  LB.img.src=img.currentSrc||img.src||img.getAttribute('src');
+  LB.caption.textContent=lbCaptionOf(img);
+  LB.counter.textContent=LB.list.length>1?`第 ${LB.idx+1} / ${LB.list.length} 张`:'';
+  LB.prev.disabled=LB.next.disabled=LB.list.length<2;
+  if(LB.img.complete) lbFit(); else LB.zoomTag.textContent='100%';
+}
+function lbOpen(img){
+  // 同一容器（图片网格）内的图片作为一组，支持左右切换；单图（如 ROI 2D）则只有一张
+  const scope=img.closest('.imggrid, .preview-grid')||img.parentElement||document;
+  const all=[...scope.querySelectorAll('img')].filter(x=>
+    !x.hasAttribute('data-nozoom') && (x.currentSrc||x.src||x.getAttribute('src')));
+  LB.list=all.length?all:[img];
+  LB.idx=Math.max(0,LB.list.indexOf(img));
+  LB.box.hidden=false;
+  lbShow();
+}
+function lbClose(){
+  LB.box.hidden=true;
+  LB.img.removeAttribute('src');   // 释放 data URI 大图内存
+  LB.list=[]; LB.drag=null; LB.moved=false;
+  LB.stage.classList.remove('dragging');
+}
+function lbStep(d){
+  if(LB.list.length<2) return;
+  LB.idx=(LB.idx+d+LB.list.length)%LB.list.length;
+  lbShow();
+}
+function lbZoomBy(f){
+  LB.zoom=Math.min(8,Math.max(0.2,LB.zoom*f));
+  lbApply();
+}
+function lbInit(){
+  LB.box=$('imgLightbox'); LB.stage=$('lbStage'); LB.img=$('lbImg');
+  LB.caption=$('lbCaption'); LB.counter=$('lbCounter'); LB.zoomTag=$('lbZoom');
+  LB.prev=$('lbPrev'); LB.next=$('lbNext');
+  document.addEventListener('click',e=>{
+    const img=e.target&&e.target.closest&&e.target.closest('img');
+    if(!img||img.hasAttribute('data-nozoom')||img.closest('#imgLightbox')||img.closest('[data-nozoom]')) return;
+    if(!(img.currentSrc||img.src||img.getAttribute('src'))) return;
+    e.preventDefault(); e.stopPropagation();
+    lbOpen(img);
+  });
+  $('lbClose').onclick=lbClose;
+  LB.prev.onclick=()=>lbStep(-1);
+  LB.next.onclick=()=>lbStep(1);
+  $('lbZoomIn').onclick=()=>lbZoomBy(1.25);
+  $('lbZoomOut').onclick=()=>lbZoomBy(0.8);
+  $('lbReset').onclick=lbFit;
+  LB.stage.addEventListener('click',e=>{
+    if(e.target!==LB.stage) return;
+    if(LB.moved){LB.moved=false;return;}
+    lbClose();
+  });
+  LB.stage.addEventListener('dblclick',e=>{e.preventDefault();lbFit();});
+  LB.stage.addEventListener('wheel',e=>{
+    if(LB.box.hidden) return;
+    e.preventDefault();
+    lbZoomBy(e.deltaY<0?1.12:1/1.12);
+  },{passive:false});
+  LB.stage.addEventListener('mousedown',e=>{
+    if(LB.box.hidden) return;
+    LB.drag={x:e.clientX,y:e.clientY,dx:LB.dx,dy:LB.dy};
+    LB.moved=false; LB.stage.classList.add('dragging');
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove',e=>{
+    if(!LB.drag) return;
+    const mx=e.clientX-LB.drag.x, my=e.clientY-LB.drag.y;
+    if(Math.abs(mx)+Math.abs(my)>4) LB.moved=true;
+    LB.dx=LB.drag.dx+mx; LB.dy=LB.drag.dy+my; lbApply();
+  });
+  window.addEventListener('mouseup',()=>{
+    if(LB.drag){LB.drag=null;LB.stage.classList.remove('dragging');}
+  });
+  document.addEventListener('keydown',e=>{
+    if(LB.box.hidden) return;
+    if(e.key==='Escape'){e.preventDefault();lbClose();}
+    else if(e.key==='ArrowLeft'){e.preventDefault();lbStep(-1);}
+    else if(e.key==='ArrowRight'){e.preventDefault();lbStep(1);}
+  });
+}
+lbInit();
+
+// ---------------- 阶段⓪：数据采集 ----------------
+let ACQ_SOURCE='topic', acqFocus='recImageTopic', acqPolling=false;
+function acqCommon(){
+  const ssh=$('acqRunner').value==='ssh'?($('acqSsh').value.trim()||''):'';
+  return {ssh, ros_setup:$('acqRosSetup').value.trim(),
+          remote_script:$('acqRemoteScript').value.trim()};
+}
+function toggleAcqRunner(){ $('acqSshBox').classList.toggle('hidden',$('acqRunner').value!=='ssh'); }
+function setAcqSource(s){
+  ACQ_SOURCE=s;
+  [['topic','acqSrcTopic','acqPaneTopic'],['bag','acqSrcBag','acqPaneBag'],['folder','acqSrcFolder','acqPaneFolder']].forEach(([k,b,p])=>{
+    $(b).classList.toggle('on',s===k); $(p).classList.toggle('hidden',s!==k);
+  });
+  if(s==='topic') acqFocus='acqImageTopic';
+}
+function logAcq(s){
+  const b=$('acqLog'); b.innerHTML+=s+'\n'; b.scrollTop=b.scrollHeight;
+}
+function fillTopic(t){
+  const el=$(acqFocus)||$('recImageTopic'); el.value=t;
+  logAcq('已填入 '+acqFocus+': '+t);
+}
+async function discoverTopics(){
+  const btn=$('btnTopics'); btn.disabled=true; btn.textContent='发现中…';
+  logAcq('发现 ROS2 话题…');
+  try{
+    const r=await (await fetch('/api/acquire/topics',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(acqCommon())})).json();
+    if(!r.ok){logAcq('<span class="er">✗ '+(r.error||'发现失败')+'</span>');return;}
+    const box=$('topicList'); box.innerHTML='';
+    (r.lines||[]).forEach(line=>{
+      const m=line.match(/^(\S+)\s+\[?([^\]]+)/);
+      const d=document.createElement('div'); d.className='topicitem';
+      d.innerHTML=`<span>${m?m[1]:line}</span><span class="ty">${m?m[2]:''}</span>`;
+      d.onclick=()=>fillTopic(m?m[1]:line);
+      box.appendChild(d);
+    });
+    if(!r.lines.length) box.innerHTML='<div style="padding:12px;color:#999">未发现话题，请检查 ROS2 环境</div>';
+    logAcq('<span class="ok">✓ 发现 '+r.lines.length+' 个话题</span>');
+  }catch(e){logAcq('<span class="er">✗ '+e+'</span>');}
+  finally{btn.disabled=false;btn.textContent='刷新 ROS2 话题列表';}
+}
+function acqBusy(v){
+  ['btnRecord','btnCollectChess'].forEach(id=>$(id).disabled=v);
+  ['btnStopRecord','btnStopChess'].forEach(id=>$(id).disabled=!v);
+  $('acqStatus').textContent=v?'采集中…':'就绪';
+}
+async function startRecord(){
+  const img=$('recImageTopic').value.trim(), cloud=$('recCloudTopic').value.trim();
+  if(!img||!cloud){alert('图像话题和点云话题都是必填项');return;}
+  const body=Object.assign(acqCommon(),{
+    image_topic:img, cloud_topic:cloud, extra_topics:$('recExtraTopics').value.trim(),
+    with_camera_info:$('recWithCameraInfo').checked, camera_info_topic:$('recCameraTopic').value.trim(),
+    with_tf:$('recWithTf').checked, output:$('recOutput').value.trim(), duration:+$('recDuration').value||0});
+  await fetch('/api/acquire/record',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  $('acqLog').innerHTML=''; logAcq('启动 bag 录制…'); pollAcquire();
+}
+async function startChessboard(){
+  const body=Object.assign(acqCommon(),{
+    source:ACQ_SOURCE, image_topic:$('acqImageTopic').value.trim(),
+    bag:$('acqBagSel').value, bag_root:BAG_ROOT, folder:$('acqFolder').value.trim(),
+    cols:+$('acqCols').value, rows:+$('acqRows').value,
+    max_images:+$('acqMaxImages').value, min_interval:+$('acqInterval').value,
+    no_window:$('acqNoWindow').checked});
+  await fetch('/api/acquire/chessboard',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  $('acqLog').innerHTML=''; logAcq('启动棋盘格采集…'); pollAcquire();
+}
+async function stopAcquire(){
+  await fetch('/api/acquire/stop',{method:'POST'});
+  logAcq('已发送停止信号，等待脚本收尾…');
+}
+function pollAcquire(){
+  if(acqPolling) return;
+  acqPolling=true; acqBusy(true);
+  const iv=setInterval(async()=>{
+    let s;
+    try{ s=await (await fetch('/api/acquire/status')).json(); }
+    catch(e){ return; }
+    if(s.log&&s.log.length){
+      $('acqLog').innerHTML=s.log.join('\n').replace(/ERROR/g,'<span class="er">ERROR</span>')
+        .replace(/✓/g,'<span class="ok">✓</span>');
+      $('acqLog').scrollTop=$('acqLog').scrollHeight;
+    }
+    $('acqStatus').innerHTML=s.running?`运行中（${s.kind==='record'?'bag 录制':'棋盘格采集'}） ${s.elapsed_s||0}s`
+      :(s.done?(s.error?'<span class="er">失败：'+s.error+'</span>':'<span class="ok">完成</span>'):'就绪');
+    if(!s.running){
+      clearInterval(iv); acqPolling=false; acqBusy(false);
+      if(s.result){
+        if(s.result.new_images!=null) logAcq('<span class="ok">✓ 新增 '+s.result.new_images+' 张棋盘格图像</span>');
+        if(s.result.bags&&s.result.bags.length) logAcq('<span class="ok">✓ 新 bag: '+s.result.bags.join(', ')+'</span>');
+      }
+      await Promise.all([reloadBags(),loadIntrinsicSources()]);
+    }
+  },600);
+}
+function fillAcqBags(){
+  const sel=$('acqBagSel'); if(!sel) return;
+  const cur=sel.value;
+  sel.innerHTML='<option value="">-- 选择 --</option>'+
+    BAGS.map(b=>`<option value="${b.name}">${b.name}</option>`).join('');
+  if(cur&&[...sel.options].some(o=>o.value===cur)) sel.value=cur;
+  else if(sel.options.length>1) sel.value=sel.options[1].value;
+}
+$('recWithCameraInfo').addEventListener('change',e=>$('recCameraBox').classList.toggle('hidden',!e.target.checked));
+
+// ---------------- 阶段③：静态可视化图片输出 ----------------
+let vizPolling=false;
+function logViz(s){const b=$('vizLog');b.innerHTML+=s+'\n';b.scrollTop=b.scrollHeight;}
+function fillVizBags(){
+  const sel=$('vizBagSel'); if(!sel) return;
+  const cur=sel.value;
+  sel.innerHTML='<option value="">-- 选择 --</option>'+BAGS.map(b=>`<option value="${b.name}">${b.name}</option>`).join('');
+  if(cur&&[...sel.options].some(o=>o.value===cur)) sel.value=cur;
+  else if(sel.options.length>1) sel.value=sel.options[1].value;
+}
+async function loadVizList(){
+  try{
+    const r=await (await fetch('/api/viz_report_list')).json();
+    const box=$('vizImages');
+    box.innerHTML=(r.images||[]).map(x=>{
+      const s=x.stats||{};
+      const cap=`${x.bag.slice(-16)} · ${s.rms_px!=null?s.rms_px+'px / '+s.rms_mm+'mm':'-'} · 彩色 ${s.n_colored||0}px · 滤除 ${s.n_filtered||0}点`;
+      return `<div class="imgcard"><img src="/api/viz_image/${encodeURIComponent(x.file)}?t=${Math.floor(x.mtime*1000)}"><div class="cap">${cap}</div></div>`;
+    }).join('')||'<p style="color:#999">尚无生成图片，点上方按钮生成。</p>';
+  }catch(e){logViz('<span class="er">✗ 读取图片列表失败: '+e+'</span>');}
+}
+async function genViz(all){
+  if(!all&&!$('vizBagSel').value){alert('请选择场景');return;}
+  const body={all, bag:$('vizBagSel').value,
+    use_intensity:$('vizUseInt').checked, intensity_min:+$('vizIntMin').value};
+  $('btnVizOne').disabled=true;$('btnVizAll').disabled=true;
+  $('vizLog').innerHTML=''; logViz('生成可视化图片…');
+  await fetch('/api/viz_report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  pollViz();
+}
+function pollViz(){
+  if(vizPolling)return; vizPolling=true;
+  const iv=setInterval(async()=>{
+    const s=await (await fetch('/api/viz_report_status')).json();
+    if(s.log&&s.log.length){$('vizLog').innerHTML=s.log.join('\n').replace(/✓/g,'<span class="ok">✓</span>').replace(/✗/g,'<span class="er">✗</span>');$('vizLog').scrollTop=$('vizLog').scrollHeight;}
+    $('vizStatus').textContent=s.running?'生成中…':(s.done?(s.error?'失败':'完成'):'就绪');
+    if(!s.running){clearInterval(iv);vizPolling=false;$('btnVizOne').disabled=false;$('btnVizAll').disabled=false;loadVizList();}
+  },600);
+}
+$('vizIntMin').oninput=e=>{$('vizIntVal').textContent=e.target.value;};
+
+// ---------- bag 根目录：两阶段共用的可配置加载路径 ----------
+async function loadBagRoot(){
+  try{
+    const r = await (await fetch('/api/bag_root')).json();
+    BAG_ROOT = r.bag_root || '';
+    renderBagRoot();
+  }catch(e){}
+}
+function renderBagRoot(){
+  ['bagRootInput','bagRootInput2'].forEach(id=>{const el=$(id); if(el && document.activeElement!==el) el.value=BAG_ROOT;});
+  ['bagRootCur','bagRootCur2'].forEach(id=>{const el=$(id); if(el) el.textContent='当前：'+(BAG_ROOT||'-');});
+}
+async function applyBagRoot(){
+  const v=($('bagRootInput')?.value ?? $('bagRootInput2')?.value ?? '').trim();
+  if(!v){ if(!confirm('留空将恢复内置默认 bag 目录，继续？')) return; }
+  const r=await (await fetch('/api/bag_root',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bag_root:v})})).json();
+  if(!r.ok){alert('设置失败: '+(r.error||''));return;}
+  BAG_ROOT=r.bag_root; renderBagRoot(); invalidateTopics();
+  await Promise.all([reloadBags(), loadIntrinsicSources()]);
+  log('<span class="ok">✓ bag 根目录已设为 '+BAG_ROOT+'</span>');
+}
+async function resetBagRoot(){
+  const r=await (await fetch('/api/bag_root')).json();
+  const def=r.bag_root_default||'';
+  if(!def){alert('未找到内置默认目录');return;}
+  const s=await (await fetch('/api/bag_root',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bag_root:def})})).json();
+  if(!s.ok){alert('恢复失败: '+(s.error||''));return;}
+  BAG_ROOT=s.bag_root; renderBagRoot(); invalidateTopics();
+  await Promise.all([reloadBags(), loadIntrinsicSources()]);
+}
+
+async function reloadBags(){
+  const r = await (await fetch('/api/bags')).json();
+  BAGS = r.bags; selected = new Set(r.selected);
+  // 若持久化目录下没有历史选中的 bag，清理掉失效项
+  const names=new Set(BAGS.map(b=>b.name));
+  [...selected].forEach(n=>{if(!names.has(n)) selected.delete(n);});
+  renderBags(); fillRoiBags(); fillAcqBags(); fillVizBags(); invalidateTopics();
+}
+function fillRoiBags(){
+  const sel=$('roiBagSel'); if(!sel) return;
+  const cur=sel.value;
+  sel.innerHTML='<option value="">-- 选择场景 --</option>'+
+    BAGS.filter(b=>b.extracted).map(b=>`<option value="${b.name}">${b.name.slice(-16)}</option>`).join('');
+  if(cur && [...sel.options].some(o=>o.value===cur)) sel.value=cur;
+}
+function renderBags(){
+  const box=$('baglist'); box.innerHTML='';
+  if(!BAGS.length){box.innerHTML='<div style="padding:12px;color:#999">未找到 bag</div>';return;}
+  BAGS.forEach(b=>{
+    const d=document.createElement('label'); d.className='bagitem';
+    d.innerHTML=`<input type="checkbox" ${selected.has(b.name)?'checked':''} onchange="toggleBag('${b.name}',this.checked)">
+      <span class="name">${b.name}</span>
+      <span class="tag ${b.extracted?'':'no'}">${b.extracted?'已抽取':'未抽取'}</span>
+      <span style="font-size:10px;color:#999">${b.size_mb}MB</span>`;
+    box.appendChild(d);
+  });
+}
+function toggleBag(n,c){ c?selected.add(n):selected.delete(n); invalidateTopics(); }
+function selAll(v){ selected=new Set(v?BAGS.map(b=>b.name):[]); renderBags(); invalidateTopics(); }
+
+// ---------------- 阶段②：抽取话题人工确认 ----------------
+let TOPIC_INFO=null;
+function invalidateTopics(){
+  TOPIC_INFO=null;
+  const m=$('topicMsg'); if(m) m.style.display='none';
+  const l=$('topicListBox'); if(l) l.classList.add('hidden');
+}
+function renderTopicInputs(){
+  ['imgTopic','pcTopic'].forEach((id,i)=>{
+    const el=$(id); if(el && document.activeElement!==el) el.value=(i===0?CFG.IMG_TOPIC:CFG.PC_TOPIC)||'';
+  });
+}
+function renderTopicStatus(){
+  const box=$('topicMsg'); if(!box) return;
+  if(!TOPIC_INFO){box.style.display='none';return;}
+  const img=$('imgTopic').value.trim(), pc=$('pcTopic').value.trim();
+  const names=new Set(TOPIC_INFO.topics.map(t=>t.topic));
+  const miss=[];
+  if(img&&!names.has(img)) miss.push('图像话题 '+img+' 不在所选 bag 中');
+  if(pc&&!names.has(pc)) miss.push('点云话题 '+pc+' 不在所选 bag 中');
+  const tips=[], bothValid=img&&pc&&names.has(img)&&names.has(pc);
+  if((!img||!names.has(img)) && TOPIC_INFO.suggest.img_topic)
+    tips.push('推荐图像: '+TOPIC_INFO.suggest.img_topic);
+  if((!pc||!names.has(pc)) && TOPIC_INFO.suggest.pc_topic)
+    tips.push('推荐点云: '+TOPIC_INFO.suggest.pc_topic);
+  if(!bothValid) (TOPIC_INFO.warnings||[]).forEach(w=>tips.push(w));
+  if(miss.length||tips.length){
+    box.className='topicmsg warn';
+    box.innerHTML=(miss.map(x=>'⚠ '+x).concat(tips.map(x=>'· '+x))).join('<br>');
+  }else{
+    box.className='topicmsg ok';
+    box.innerHTML='✓ 两个话题都存在于所选 bag，可以点「确认话题并保存」后抽取。';
+  }
+  box.style.display='block';
+}
+async function scanBagTopics(quiet){
+  const bags=quiet?[...selected]:chosenBags();
+  if(!bags||!bags.length) return;
+  const btn=$('btnScanTopics'); btn.disabled=true; btn.textContent='扫描中…';
+  try{
+    const r=await (await fetch('/api/bag_topics',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({bags,bag_root:BAG_ROOT})})).json();
+    if(!r.ok){ if(!quiet) alert('话题扫描失败: '+(r.error||'未知')); return; }
+    TOPIC_INFO=r;
+    $('imgTopicOptions').innerHTML=r.image_candidates.map(t=>`<option value="${t}"></option>`).join('');
+    $('pcTopicOptions').innerHTML=r.cloud_candidates.map(t=>`<option value="${t}"></option>`).join('');
+    $('topicListBox').innerHTML=r.topics.map(t=>{
+      const enc=encodeURIComponent(t.topic), ty=(t.type||'').split('/').pop();
+      return `<div class="topicitem"><span title="${t.topic}">${t.topic}</span>`+
+        `<span class="ty">${ty} · ${t.count} 条 · ${t.bags.length} bag</span>`+
+        `<button class="secondary" onclick="setScannedTopic('img','${enc}')">图像</button>`+
+        `<button class="secondary" onclick="setScannedTopic('pc','${enc}')">点云</button></div>`;
+    }).join('')||'<div style="padding:8px;color:#999">未发现话题</div>';
+    $('topicListBox').classList.remove('hidden');
+    renderTopicStatus();
+    log('✓ 已扫描 '+bags.length+' 个 bag 的话题（'+r.topics.length+' 个），请人工确认图像/点云话题');
+  }catch(e){ if(!quiet) alert('话题扫描失败: '+e); }
+  finally{ btn.disabled=false; btn.textContent='扫描选中 bag 话题'; }
+}
+function setScannedTopic(kind,enc){
+  const t=decodeURIComponent(enc);
+  $(kind==='img'?'imgTopic':'pcTopic').value=t;
+  renderTopicStatus();
+}
+function applySuggestedTopics(){
+  if(!TOPIC_INFO){alert('请先点「扫描选中 bag 话题」');return;}
+  const i=TOPIC_INFO.suggest.img_topic, p=TOPIC_INFO.suggest.pc_topic;
+  if(!i||!p){alert('推荐话题不唯一或当前话题已适用，请从下方列表或输入框手动指定');return;}
+  $('imgTopic').value=i; $('pcTopic').value=p; renderTopicStatus();
+  log('已采用推荐话题，请点「确认话题并保存」生效');
+}
+async function confirmTopics(){
+  const img=$('imgTopic').value.trim(), pc=$('pcTopic').value.trim();
+  if(!img||!pc){alert('图像话题和点云话题都要填写');return false;}
+  if(TOPIC_INFO){
+    const names=new Set(TOPIC_INFO.topics.map(t=>t.topic));
+    const miss=[];
+    if(!names.has(img)) miss.push('图像话题 '+img+' 不在所选 bag 中');
+    if(!names.has(pc)) miss.push('点云话题 '+pc+' 不在所选 bag 中');
+    if(miss.length){alert(miss.join('\n')+'\n请从扫描列表选择实际话题');return false;}
+  }
+  const r=await (await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({IMG_TOPIC:img,PC_TOPIC:pc})})).json();
+  CFG.IMG_TOPIC=r.IMG_TOPIC||img; CFG.PC_TOPIC=r.PC_TOPIC||pc;
+  renderTopicStatus();
+  log('<span class="ok">✓ 话题已确认并保存：图像='+img+' 点云='+pc+'</span>');
+  return true;
+}
+
+async function loadConfig(){
+  CFG = await (await fetch('/api/config')).json();
+  if(CFG.ROI_DB && Object.keys(CFG.ROI_DB).length) ROI_DB=CFG.ROI_DB;
+  renderConfig();
+}
+function renderConfig(){
+  const K=CFG.K_BAG;
+  $('Kbox').innerHTML = `
+    <div class="grid3">
+      ${[0,1,2].map(i=>`<input type="text" class="k" value="${K[i].join(',')}">`).join('')}
+    </div>`;
+  $('D').value = CFG.D_BAG.join(',');
+  const g=CFG.geometry;
+  const fields=[['BOARD_W','board_w','标定板长 (m)'],['BOARD_H','board_h','标定板宽 (m)'],
+    ['MARKER_SIZE','marker_size','ArUco边长(m)'],['DELTA_WIDTH_QR','delta_width_qr','QR水平距'],
+    ['DELTA_HEIGHT_QR','delta_height_qr','QR垂直距'],['DELTA_WIDTH_CIRC','delta_width_circ','圆孔水平距'],
+    ['DELTA_HEIGHT_CIRC','delta_height_circ','圆孔垂直距'],['CIRCLE_RADIUS','circle_radius','圆孔半径']];
+  $('geomBox').innerHTML = fields.map(([key,,label])=>
+    `<div><label>${label}</label><input type="text" class="geom" data-k="${key}" value="${g[key]}" onchange="applyGeometry()"></div>`).join('');
+  $('arucoIds').value = g.ARUCO_IDS.join(',');
+  renderTopicInputs();
+}
+function collectConfig(){
+  const K=[...document.querySelectorAll('.k')].map(x=>x.value.split(',').map(Number));
+  const D=$('D').value.split(',').map(Number);
+  const geometry={}; document.querySelectorAll('.geom').forEach(x=>geometry[x.dataset.k]=Number(x.value));
+  geometry.ARUCO_IDS=$('arucoIds').value.split(',').map(x=>Number(x.trim()));
+  return {K_BAG:K,D_BAG:D,geometry,ROI_DB:ROI_DB};
+}
+// 几何参数一改就保存到后端，3D 黄色板框立即跟着变（无需重新标定）
+async function applyGeometry(){
+  const geometry={}; document.querySelectorAll('.geom').forEach(x=>geometry[x.dataset.k]=Number(x.value));
+  geometry.ARUCO_IDS=$('arucoIds').value.split(',').map(x=>Number(x.trim()));
+  CFG.geometry=Object.assign({},CFG.geometry,geometry);
+  const r=await (await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({geometry})})).json();
+  if(r.ok&&r.geometry){CFG.geometry.BOARD_W=r.geometry.BOARD_W;CFG.geometry.BOARD_H=r.geometry.BOARD_H;}
+}
+// 从抽取图像自动识别 ArUco ID 的槽位顺序（枚举 24 种排列 + PnP 重投影 RMS）
+async function autoArucoOrder(){
+  const btn=$('btnAutoAruco'), info=$('arucoOrderInfo');
+  btn.disabled=true; btn.textContent='识别中…';
+  info.style.display='block'; info.textContent='正在枚举 24 种排列并解算 PnP，请稍候…';
+  try{
+    const K=[...document.querySelectorAll('.k')].map(x=>x.value.split(',').map(Number));
+    const D=$('D').value.split(',').map(Number);
+    const geometry={}; document.querySelectorAll('.geom').forEach(x=>geometry[x.dataset.k]=Number(x.value));
+    const j=await (await fetch('/api/aruco_order',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({K,D,geometry})})).json();
+    if(!j.ok){info.textContent='识别失败：'+(j.reason||'未知原因');return;}
+    $('arucoIds').value=j.order.join(',');
+    info.innerHTML=`识别结果 <b style="color:#0a7">${j.order.join(',')}</b> · 重投影 RMS <b>${j.rms}px</b> · 次优 ${j.second_rms}px（相差 ${j.ratio}×） · ${j.n_images} 张图`+
+      (j.confident?' · <b style="color:#0a7">可信</b>':' · <b style="color:#c00">置信度不足，请核对尺寸/内参</b>');
+    await applyGeometry();
+  }catch(e){info.textContent='识别异常：'+e.message;}
+  finally{btn.disabled=false;btn.textContent='自动识别 ID 顺序（从抽取图像）';}
+}
+function chosenBags(){
+  const b=[...selected]; if(!b.length){alert('请至少选择一个 bag');return null;} return b;
+}
+
+let pendingRoiData=null;
+
+async function doRoiPreview(){
+  const bag=$('roiBagSel').value;
+  if(!bag){alert('请先选择一个已抽取的场景');return;}
+  const btn=$('btnRoiPreview'); btn.disabled=true; btn.textContent='生成中…';
+  try{
+    const j=await (await fetch('/api/roi_preview?bag='+encodeURIComponent(bag))).json();
+    if(!j.ok){alert('预览失败: '+(j.reason||'未知'));return;}
+    pendingRoiData=j;
+    // data URI 中不能再拼查询参数，否则 base64 被破坏导致图片显示不出来
+    $('roiImg').src='data:image/png;base64,'+j.image;
+    $('roiBox').value=j.roi.map(x=>Number(x).toFixed(2)).join(',');
+    const autoTip=j.auto_ok===false
+      ? `<span style="color:var(--err)">⚠ 自动 ROI 失败：${j.auto_reason||'未知'} —— 已按点云分布给出人工初始框，请在 3D 视图中调整后确认</span><br>` : '';
+    const det=autoTip+(j.lidar_ok
+      ? `<span style="color:var(--ok)">✓ 检测到 ${j.lidar_centers.length} 个圆孔中心（绿球），分割看起来正常</span>`
+      : `<span style="color:var(--err)">✗ 圆孔检测失败：${j.lidar_reason||'未知'} —— 请手动调整 ROI 后重跑，或该场景不适合自动</span>`);
+    $('roiDetect').innerHTML=det;
+    $('roiPreviewBox').style.display='block';
+    const saved=ROI_DB[bag];
+    $('roiState').innerHTML=(saved?'此 Bag 已有确认的 ROI: '+saved.join(','):'')+
+      (j.auto_ok===false?'<br><span style="color:var(--err)">当前为人工初始框，拖动黄框滑块即可调整；确认后标定会使用它（即使自动 ROI 失败）</span>':'');
+    openRoi3d();
+  }finally{ btn.disabled=false; btn.textContent='生成 ROI 预览（3D 框选）'; }
+}
+function openRoi3d(){
+  if(!pendingRoiData){alert('请先点「生成 ROI 预览」');return;}
+  const f=$('roi3dFrame');
+  $('roiModal').style.display='block';
+  if(f.dataset.loaded!=='1'){
+    f.onload=()=>{ f.dataset.loaded='1'; f.contentWindow.postMessage({type:'roi_data',data:pendingRoiData},'*'); };
+    f.src='/roi3d';
+  }else{
+    f.contentWindow.postMessage({type:'roi_data',data:pendingRoiData},'*');
+  }
+}
+function closeRoiModal(){ $('roiModal').style.display='none'; }
+window.addEventListener('message', e=>{
+  const d=e.data;
+  if(!d || d.type!=='roi_applied') return;
+  $('roiBox').value=d.roi.map(x=>Number(x).toFixed(2)).join(',');
+  confirmRoi();
+  closeRoiModal();
+});
+function confirmRoi(){
+  const bag=$('roiBagSel').value; if(!bag){alert('请先选择场景');return;}
+  const s=$('roiBox').value.split(',').map(x=>Number(x.trim()));
+  if(s.length!==6 || s.some(x=>!isFinite(x)) || s[0]>=s[1] || s[2]>=s[3] || s[4]>=s[5]){
+    alert('ROI 必须是 6 个数字：xmin,xmax,ymin,ymax,zmin,zmax，且每对满足 min<max');return;
+  }
+  ROI_DB[bag]=s;
+  saveRoiDb();
+  $('roiState').innerHTML='<span style="color:var(--ok)">✓ 已确认并保存，标定将用此 ROI</span>';
+  log('<span class="ok">ROI 已确认 '+bag.slice(-8)+': '+s.join(',')+'</span>');
+}
+function clearRoi(){
+  const bag=$('roiBagSel').value; if(!bag)return;
+  delete ROI_DB[bag];
+  saveRoiDb();
+  $('roiState').textContent='已清除并保存，此 Bag 恢复自动 ROI';
+  log('ROI 已清除 '+bag.slice(-8)+'，恢复自动');
+}
+async function saveRoiDb(){
+  try{ await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ROI_DB})}); }catch(e){ console.warn('ROI 持久化失败',e); }
+}
+
+async function doAutoCfg(){
+  const bags=chosenBags(); if(!bags)return;
+  setBusy('btnAutoCfg',true); log('自动提取配置（内参/ArUco/ROI）…');
+  const r=await (await fetch('/api/auto_extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bags})})).json();
+  if(r.intrinsics){
+    $('Kbox').innerHTML=`<div class="grid3">${[0,1,2].map(i=>`<input type="text" class="k" value="${r.intrinsics.K[i].join(',')}">`).join('')}</div>`;
+    $('D').value=r.intrinsics.D.join(',');
+    log('<span class="ok">✓ 内参已提取（'+(r.intrinsics.source||'config/intrinsics.json')+'）: K='+JSON.stringify(r.intrinsics.K.map(x=>x.map(v=>+v.toFixed(1))))+'</span>');
+  }
+  let ok=0;
+  for(const [b,s] of Object.entries(r.scenes)){
+    if(s.board&&s.board.ok&&s.roi){ok++;log(`  ${b.slice(-8)}: ArUco ${s.board.n} 个, ROI 自动算出`);}
+    else log(`  ${b.slice(-8)}: <span class="er">${(s.roi_info||s.board||{}).reason||'失败'}</span> —— 请到「雷达 ROI 确认」手动调整 ROI`);
+  }
+  log(`<span class="ok">✓ 自动提取完成 ${ok}/${bags.length}，内参已填入。</span>`+
+      (ok<bags.length?'<span class="er">失败的 bag 请到「雷达 ROI 确认」生成初始框并手动调整，确认后即可参与标定。</span>':'点击「开始标定」将用算法自动定位板面。'));
+  setBusy('btnAutoCfg',false);
+}
+
+async function doExtract(){
+  const bags=chosenBags(); if(!bags)return;
+  const img=$('imgTopic').value.trim(), pc=$('pcTopic').value.trim();
+  if(!img||!pc){alert('请先在「话题确认」中填写图像话题和点云话题');return;}
+  setBusy('btnExtract',true);
+  let r;
+  try{
+    r=await (await fetch('/api/extract',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({bags,img_topic:img,pc_topic:pc})})).json();
+  }catch(e){ r={ok:false,error:String(e)}; }
+  if(!r.ok){
+    setBusy('btnExtract',false);
+    switchTab('log'); log('<span class="er">✗ 抽取未启动：'+(r.error||'未知错误')+'</span>');
+    alert('抽取未启动：'+(r.error||'未知错误')+'\n请检查「话题确认」中的图像/点云话题');
+    return;
+  }
+  switchTab('log'); log('已启动抽取：'+r.msg);
+  pollStatus(async()=>{setBusy('btnExtract',false);await reloadBags();});
+}
+
+async function doCalib(){
+  const bags=chosenBags(); if(!bags)return;
+  const cfg=collectConfig();
+  setBusy('btnCalib',true); $('logbox').innerHTML='';
+  switchTab('log');
+  await fetch('/api/calibrate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bags,config:cfg})});
+  pollStatus(()=>{setBusy('btnCalib',false);loadResult();});
+}
+
+// ---------------- 方法 B：棋盘格平面标定 ----------------
+let cbExtModal=null;
+async function openCbExt(){
+  if(!cbExtModal){
+    cbExtModal=document.createElement('div');
+    cbExtModal.style.cssText='display:none;position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:2000;padding:20px';
+    cbExtModal.innerHTML='<div style="background:#fff;border-radius:10px;width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden">'+
+      '<div style="padding:10px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between">'+
+      '<b style="font-size:14px">棋盘格平面标定 — 点云点选板面，采集 ≥3 个不同朝向视角</b>'+
+      '<span style="display:flex;gap:8px;align-items:center">'+
+      '<a id="cbExtOpen" href="#" target="_blank" style="font-size:12px;color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:6px 12px">在新窗口打开</a>'+
+      '<button class="secondary" onclick="closeCbExt()" style="width:auto;padding:6px 14px">关闭</button></span></div>'+
+      '<iframe id="cbExtFrame" src="about:blank" style="flex:1;border:0;width:100%"></iframe></div>';
+    document.body.appendChild(cbExtModal);
+  }
+  cbExtModal.style.display='block';
+  // 打开前把方法 B 面板里的配置存为 method_b，保证点选页角点检测用的是自己的 K/D
+  const cfg=collectCbCfg();
+  if(cfg) await saveCbExtConfig(true);
+  const pat=($('cbPattern')?.value||'').trim();
+  const sq=($('cbSquare')?.value||'').trim();
+  const first=[...selected][0]||'';
+  let qs='';
+  if(first) qs+='bag='+encodeURIComponent(first)+'&';  // 预选上面勾选的第一个 bag
+  if(pat) qs+='pattern='+encodeURIComponent(pat)+'&';
+  if(sq) qs+='square='+encodeURIComponent(sq)+'&';
+  const url='/view_chessboard3d?'+qs+'ts='+Date.now();
+  $('cbExtFrame').src=url;
+  $('cbExtOpen').href=url;
+  refreshCbExt();
+}
+// ---- 方法 B 独立配置 ----
+function cbKVal(){return [...$('cbKbox').querySelectorAll('input')].map(r=>r.value.split(',').map(Number));}
+function renderCbK(K){
+  $('cbKbox').innerHTML='<div class="grid3">'+[0,1,2].map(i=>'<input type="text" class="cbk" value="'+(K[i]||[]).join(',')+'">').join('')+'</div>';
+}
+function collectCbCfg(){
+  const K=cbKVal(), D=($('cbD').value||'').split(',').map(Number);
+  const pat=($('cbPattern').value||'').split(',').map(Number);
+  const sq=parseFloat($('cbSquare').value);
+  if(K.length!==3||K.some(r=>r.length!==3||r.some(x=>!isFinite(x)))){$('cbCfgMsg').innerHTML='<span class="er">K 需要 3×3 数字</span>';return null;}
+  if(D.length!==5||D.some(x=>!isFinite(x))){$('cbCfgMsg').innerHTML='<span class="er">D 需要 5 个数字</span>';return null;}
+  if(pat.length!==2||pat.some(x=>!isFinite(x))){$('cbCfgMsg').innerHTML='<span class="er">棋盘格规格需要「列,行」两个数字</span>';return null;}
+  return {K,D,pattern:pat,square_m:isFinite(sq)?sq:0.08};
+}
+async function saveCbExtConfig(silent){
+  const cfg=collectCbCfg(); if(!cfg)return;
+  const r=await (await fetch('/api/cb_ext/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)})).json();
+  $('cbCfgMsg').innerHTML=r.ok?'<span style="color:var(--ok)">✓ 已保存到 settings.json: method_b（与方法 A 隔离）</span>':'<span class="er">'+(r.reason||'保存失败')+'</span>';
+  if(!silent) refreshCbExt();
+}
+async function resetCbExtConfig(){
+  if(!confirm('恢复方法 B 配置为 config/intrinsics.json 的默认值？将清除已保存的 method_b。'))return;
+  await fetch('/api/cb_ext/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reset:true})});
+  refreshCbExt(true);
+  $('cbCfgMsg').innerHTML='<span style="color:var(--ok)">✓ 已恢复默认</span>';
+}
+function closeCbExt(){if(cbExtModal)cbExtModal.style.display='none';refreshCbExt();}
+window.addEventListener('message',e=>{
+  const d=e.data;if(!d||d.type!=='cb_ext_solved')return;
+  showCbExtResult(d.result);closeCbExt();
+});
+async function refreshCbExt(force){
+  try{
+    const j=await (await fetch('/api/cb_ext/status')).json();
+    // 方法 B 自己的内参/规格（与方法 A 的 Kbox/D 完全独立）
+    if(force || !$('cbKbox').innerHTML.trim()) renderCbK(j.K||CFG.K_BAG);
+    if(force || !$('cbD').value || $('cbD').value==='0,0,0,0,0') $('cbD').value=(j.D||CFG.D_BAG).join(',');
+    if(force || !$('cbPattern').value) $('cbPattern').value=(j.pattern||[7,4]).join(',');
+    if(force || !$('cbSquare').value) $('cbSquare').value=j.square_m||0.08;
+    $('cbCfgMsg').innerHTML=j.config_saved?'<span style="color:var(--muted)">当前使用方法 B 已保存配置</span>':'<span style="color:var(--muted)">当前取内参文件默认值（尚未单独保存）</span>';
+    $('cbExtState').textContent='已采集视角：'+(j.scenes||[]).length+' / 至少 3';
+    $('btnCbExtSolve').disabled=(j.scenes||[]).length<3;
+    if(j.result)showCbExtResult(j.result);
+  }catch(e){}
+}
+function showCbExtResult(r){
+  if(!r||!r.ok)return;
+  const T=r.T.map(row=>row.map(x=>Number(x).toFixed(4)).join(', '));
+  $('cbExtResult').innerHTML='<div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;padding:8px 10px;font-size:11px;line-height:1.6">'+
+    '<b style="color:var(--ok)">✓ 棋盘格外参已求解并保存</b><br>点到平面 RMS: '+(r.rmse_m*1000).toFixed(2)+' mm · '+r.n_scenes+' 视角<br>'+
+    '<span style="font-family:Consolas,monospace">T_cam_lidar = ['+T[0]+'; '+T[1]+'; '+T[2]+'; '+T[3]+']</span>'+
+    (r.degeneracy?'<br><span style="color:var(--err)">'+r.degeneracy+'</span>':'')+
+    '<br><button class="secondary" style="width:auto;padding:5px 10px;margin-top:6px" onclick="adoptCbExt()">采用为正式外参（原结果自动备份）</button></div>';
+}
+async function adoptCbExt(){
+  if(!confirm('把棋盘格外参写入 calibration.json？原文件会备份为 calibration_before_chessboard.json。'))return;
+  const j=await (await fetch('/api/cb_ext/adopt',{method:'POST'})).json();
+  if(j.ok){$('cbExtResult').innerHTML+='<br><span style="color:var(--ok)">✓ 已采用；备份：'+j.backup+'</span>';loadResult();}
+  else $('cbExtResult').innerHTML+='<br><span class="er">采用失败：'+j.reason+'</span>';
+}
+async function solveCbExt(){
+  switchTab('log');$('logbox').innerHTML='求解棋盘格外参中…\n';
+  const j=await (await fetch('/api/cb_ext/solve',{method:'POST'})).json();
+  if(!j.ok){log('<span class="er">'+j.reason+'</span>');return;}
+  const iv=setInterval(async()=>{
+    const s=await (await fetch('/api/cb_ext/result')).json();
+    const job=s.job||{};
+    if(job.log&&job.log.length)$('logbox').innerHTML=job.log.join('\n');
+    if(!job.running){
+      clearInterval(iv);
+      if(job.result&&job.result.ok)showCbExtResult(job.result);
+      else log('<span class="er">求解失败：'+(job.error||'未知')+'</span>');
+    }
+  },400);
+}
+
+function setBusy(id,v){const b=$(id);b.disabled=v;b.innerHTML=v?'<span class="spin"></span> 处理中…':(id==='btnCalib'?'▶ 开始标定':id==='btnAutoCfg'?'自动提取配置':'抽取数据');}
+function log(s){const b=$('logbox');b.innerHTML+=s+'\n';b.scrollTop=b.scrollHeight;}
+
+function pollStatus(done){
+  const iv=setInterval(async()=>{
+    const s=await (await fetch('/api/status')).json();
+    if(s.log&&s.log.length){ $('logbox').innerHTML=s.log.join('\n'); $('logbox').scrollTop=$('logbox').scrollHeight; }
+    $('statusText').textContent = s.running?`运行中 ${s.progress}/${s.total}`
+      :(s.done?(s.error?`完成（${s.error}）`:'完成'):'就绪');
+    if(!s.running){clearInterval(iv);if(done)done();}
+  },600);
+}
+
+async function loadResult(){
+  const r=await (await fetch('/api/result')).json();
+  if(!r)return;
+  const T=r.T_cam_lidar, rows=T.map(row=>'<tr>'+row.map(x=>`<td class="num">${Number(x).toFixed(6)}</td>`).join('')+'</tr>').join('');
+  const rp=r.reproj||{}, pxOf=(bag)=>(rp.per_scene&&rp.per_scene[bag]!=null)?Number(rp.per_scene[bag]).toFixed(2):'—';
+  const scenes=r.scenes.map(s=>`<tr><td>${s.bag}</td><td class="num">${(s.rmse_m*1000).toFixed(2)}</td><td class="num">${pxOf(s.bag)}</td><td>${s.auto?'自动':''}</td></tr>`).join('');
+  $('resultBody').innerHTML=`
+    <div class="kpi">
+      <div class="box"><div class="v">${(r.rmse_m*1000).toFixed(2)} mm</div><div class="l">联合平移 RMSE（3D）</div></div>
+      <div class="box"><div class="v">${rp.rms_px!=null?Number(rp.rms_px).toFixed(2)+' px':'—'}</div><div class="l">联合像素重投影 RMS</div></div>
+      <div class="box"><div class="v">${r.n_pairs}</div><div class="l">圆心对数</div></div>
+      <div class="box"><div class="v">${r.scenes.length}</div><div class="l">参与场景</div></div>
+    </div>
+    <h3 style="font-size:13px">外参矩阵 T_cam_lidar（p_cam = T · p_lidar）</h3>
+    <div class="matrix"><table style="border:0">${rows}</table></div>
+    <h3 style="font-size:13px;margin-top:16px">各场景误差</h3>
+    <table><tr><th>场景</th><th>3D RMSE (mm)</th><th>像素 RMS (px)</th><th>模式</th></tr>${scenes}</table>
+    <div class="hint" style="margin-top:6px">3D RMSE：雷达圆心经外参变换到相机系后的欧氏距离；像素 RMS：投影回图像后与相机检测圆心的偏差（${rp.n_pairs||r.n_pairs||0} 个圆心对）。</div>`;
+  // 叠加图（stage② 与 stage③ 两处镜像）
+  const cards=r.scenes.map(s=>`<div class="imgcard">
+    <img src="/api/overlay/${s.bag}?t=${Date.now()}" onerror="this.style.display='none'">
+    <div class="cap">${s.bag} · 3D ${(s.rmse_m*1000).toFixed(2)}mm · ${pxOf(s.bag)}px</div></div>`).join('');
+  const ig=$('imgGrid'), ig3=$('imgGrid3');
+  if(ig) ig.innerHTML=cards||'<p style="color:#999">无叠加图，请先完成外参标定。</p>';
+  if(ig3) ig3.innerHTML=cards||'<p style="color:#999">无叠加图，请先完成外参标定。</p>';
+}
+
+// 三组 tab 各属一个阶段，切换时只影响同组
+const TAB_GROUPS=[['intrilog','intriresult'],['log','result','images'],['view3d','vizimages','images3']];
+function switchTab(t){
+  const group=TAB_GROUPS.find(g=>g.includes(t))||[];
+  document.querySelectorAll('.tab').forEach(x=>{
+    if(group.includes(x.dataset.t)) x.classList.toggle('active',x.dataset.t===t);
+  });
+  group.forEach(x=>{const el=$('tab-'+x); if(el) el.classList.toggle('hidden',x!==t);});
+  if(t==='result')loadResult();
+  if(t==='intriresult')renderIntrinsicResult();
+  if(t==='vizimages'){fillVizBags();loadVizList();}
+  if(t==='view3d'){
+    // 每次切入都重置 iframe 以拉取最新标定结果（后端按 mtime 失效缓存）
+    const f=$('view3dFrame');
+    f.src='/view3d?ts='+Date.now();
+  }
+}
+
+// ---------------- 流水线阶段切换 ----------------
+// 左右栏各自纵向滚动：给当前阶段 .wrap 一个贴合视口的确切高度
+function fitWrapColumns(){
+  document.querySelectorAll('.stage:not(.hidden) > .wrap').forEach(w=>{
+    const top=w.getBoundingClientRect().top+window.scrollY;
+    w.style.height=Math.max(360, window.innerHeight-top-8)+'px';
+  });
+}
+window.addEventListener('resize',fitWrapColumns);
+
+// 阶段②：方法 A / B 各自的配置面板
+let CALIB_METHOD='a';
+function switchCalibMethod(m){
+  CALIB_METHOD=m;
+  document.querySelectorAll('.methodtabs .mtab').forEach(x=>x.classList.toggle('active',x.dataset.m===m));
+  $('calib-panel-a').classList.toggle('hidden',m!=='a');
+  $('calib-panel-b').classList.toggle('hidden',m!=='b');
+  fitWrapColumns();
+  if(m==='b') refreshCbExt();
+}
+
+function switchStage(n){
+  document.querySelectorAll('.stepper .step').forEach(x=>{
+    x.classList.toggle('active',+x.dataset.s===n);
+    x.classList.toggle('done',+x.dataset.s<n);
+  });
+  [0,1,2,3].forEach(i=>$('stage-'+i).classList.toggle('hidden',i!==n));
+  if(n===2){ loadResult(); if(selected.size) scanBagTopics(true); refreshCbExt(); }
+  if(n===3){
+    switchTab('view3d');
+    const f=$('view3dFrame'); f.src='/view3d?ts='+Date.now();
+  }
+  if(n===1) loadIntrinsicResult();
+  fitWrapColumns();
+  document.querySelector('.stepper').scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+// ---------------- 阶段①：内参标定 ----------------
+let INTRI_SOURCE='bag', CB_MODE='manual';
+function setCbMode(m){
+  CB_MODE=m;
+  $('cbModeManual').classList.toggle('on',m==='manual');
+  $('cbModeAuto').classList.toggle('on',m==='auto');
+  $('cbManualBox').classList.toggle('hidden',m!=='manual');
+  $('cbAutoBox').classList.toggle('hidden',m!=='auto');
+}
+function setIntrinsicSource(s){
+  INTRI_SOURCE=s;
+  $('srcBagBtn').classList.toggle('on',s==='bag');
+  $('srcFolderBtn').classList.toggle('on',s==='folder');
+  $('srcBagPane').classList.toggle('hidden',s!=='bag');
+  $('srcFolderPane').classList.toggle('hidden',s!=='folder');
+}
+async function loadIntrinsicSources(){
+  const r=await (await fetch('/api/calib_sources')).json();
+  if(r.error) return;
+  if(r.bag_root){BAG_ROOT=r.bag_root; renderBagRoot();}
+  // bag 多选列表
+  INTRI_BAGS=r.bags||[];
+  const valid=new Set(INTRI_BAGS);
+  [...intriSelected].forEach(b=>{if(!valid.has(b)) intriSelected.delete(b);});
+  const box=$('intriBagList'); box.innerHTML='';
+  if(!INTRI_BAGS.length){box.innerHTML='<div style="padding:12px;color:#999">未找到 bag，请检查 bag 根目录</div>';}
+  INTRI_BAGS.forEach(b=>{
+    const d=document.createElement('label');d.className='bagitem'+(intriSelected.has(b)?' sel-on':'');
+    d.innerHTML=`<input type="checkbox" ${intriSelected.has(b)?'checked':''} onchange="toggleIntriBag('${b}',this.checked,this)">
+      <span class="name">${b}</span>`;
+    box.appendChild(d);
+  });
+  updateIntriBagHint();
+  const fs=$('intriFolderSel'); fs.innerHTML='';
+  (r.folders||[]).forEach(f=>{
+    const o=document.createElement('option');o.value=f.path;o.textContent=`${f.name} (${f.n_images}张)`;fs.appendChild(o);
+  });
+  if(r.default_pattern){$('cbCols').value=r.default_pattern[0];$('cbRows').value=r.default_pattern[1];}
+  if(r.default_square_m)$('cbSquare').value=r.default_square_m;
+  fs.onchange=()=>{$('intriFolder').value=fs.value;};
+  if(fs.options.length && !$('intriFolder').value) $('intriFolder').value=fs.options[0].value;
+}
+function toggleIntriBag(b,checked,el){checked?intriSelected.add(b):intriSelected.delete(b);if(el)el.closest('.bagitem').classList.toggle('sel-on',checked);updateIntriBagHint();}
+function selAllIntriBags(v){intriSelected=new Set(v?INTRI_BAGS:[]);loadIntrinsicSources();}
+function updateIntriBagHint(){const h=$('intriBagHint');if(h)h.textContent='已选 '+intriSelected.size+' 个 bag';}
+async function doIntrinsic(){
+  const paths=INTRI_SOURCE==='bag'?[...intriSelected]:[];
+  const path=INTRI_SOURCE==='folder'?$('intriFolder').value.trim():'';
+  if(INTRI_SOURCE==='bag' && !paths.length){alert('请至少选择一个 bag');return;}
+  if(INTRI_SOURCE==='folder' && !path){alert('请填写图片文件夹路径');return;}
+  const body={source:INTRI_SOURCE,paths,path,bag_root:BAG_ROOT,
+    cols:+$('cbCols').value,rows:+$('cbRows').value,
+    square_m:+$('cbSquare').value,max_images:+$('cbMaxImg').value,
+    auto_select:CB_MODE==='auto',
+    auto_err_px:+$('cbAutoThresh').value};
+  $('btnIntri').disabled=true; $('btnIntri').innerHTML='<span class="spin"></span> 标定中…';
+  switchTab('intrilog'); $('intriLog').innerHTML='';
+  await fetch('/api/intrinsic_calibrate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const iv=setInterval(async()=>{
+    const s=await (await fetch('/api/intrinsic_status')).json();
+    if(s.log&&s.log.length){
+      $('intriLog').innerHTML=s.log.join('\n').replace(/ERROR/g,'<span class="er">ERROR</span>')
+        .replace(/✓/g,'<span class="ok">✓</span>');
+      $('intriLog').scrollTop=$('intriLog').scrollHeight;
+    }
+    $('intriStatus').textContent=s.running?'标定中…':(s.done?(s.error?'失败':'完成'):'就绪');
+    if(!s.running){
+      clearInterval(iv);
+      $('btnIntri').disabled=false; $('btnIntri').innerHTML='▶ 开始内参标定';
+      if(s.error) $('intriStatus').innerHTML='<span class="er">失败: '+s.error+'</span>';
+      else{ await loadIntrinsicResult(); switchTab('intriresult'); }
+    }
+  },500);
+}
+let INTRI_RESULT=null;
+async function loadIntrinsicResult(){
+  const r=await (await fetch('/api/intrinsic_result')).json();
+  INTRI_RESULT=r;
+  renderIntrinsicResult();
+}
+function renderIntrinsicResult(){
+  const box=$('intriResultBody'); if(!box) return;
+  const r=INTRI_RESULT;
+  if(!r||!r.K){box.innerHTML='<p style="color:#999">尚无内参标定结果，请先运行标定。</p>';$('btnApplyIntri').style.display='none';return;}
+  const K=r.K.map(row=>'<tr>'+row.map(x=>`<td class="num">${Number(x).toFixed(3)}</td>`).join('')+'</tr>').join('');
+  const previews=(r.previews||[]).map(f=>`<img src="/api/intrinsic_preview/${encodeURIComponent(f)}?t=${Date.now()}">`).join('');
+  const quality=r.pose_spread!=null&&r.pose_spread<0.05
+    ?'<span class="er">⚠ 视角较单一，建议补拍不同倾角的图像重标</span>'
+    :'<span class="ok">✓ 视角分布良好</span>';
+  const autoBlock=r.auto_selected ? `
+    <div style="background:#f0f9ff;border:1px solid #bfdbfe;border-radius:6px;padding:9px 11px;margin:10px 0;font-size:12px;line-height:1.7">
+      <b>自动剔除质量差图像</b>：候选 ${r.n_candidates} 张 → 保留 ${r.n_used} 张，剔除 ${r.n_rejected} 张<br>
+      RMS：${r.history&&r.history.length?Number(r.history[0].rms).toFixed(3)+'px ('+r.history[0].n_used+'张) → '+Number(r.rms).toFixed(3)+'px ('+r.n_used+'张)':'-'}
+      ${r.rejected&&r.rejected.length
+        ?'<br>剔除：'+r.rejected.map(x=>x.name+' '+x.err_px+'px').join('、')
+        :'<br>无明显离群帧，未剔除任何图像'}
+      <br><span style="color:#6b7280">注：RMS 最低不等于内参最准；过度剔除会过拟合，请结合视角分布判断。</span>
+    </div>` : '';
+  box.innerHTML=`
+    <div class="kpi small">
+      <div class="box"><div class="v">${Number(r.rms).toFixed(3)} px</div><div class="l">重投影 RMS</div></div>
+      <div class="box"><div class="v">${r.n_used||'?'}</div><div class="l">有效图像 / ${r.n_input||'?'}</div></div>
+      <div class="box"><div class="v">${r.width}×${r.height}</div><div class="l">图像尺寸</div></div>
+    </div>
+    ${autoBlock}
+    <div style="font-size:12px;color:var(--muted);margin:6px 0">质量：${quality} · ${r.algorithm||''}</div>
+    <h3 style="font-size:13px;margin-top:10px">内参 K</h3>
+    <div class="matrix"><table style="border:0">${K}</table></div>
+    <h3 style="font-size:13px;margin-top:12px">畸变 D (k1,k2,p1,p2,k3)</h3>
+    <div class="matrix">[${(r.D||[]).map(x=>Number(x).toFixed(6)).join(', ')}]</div>
+    <div style="font-size:11px;color:#999;margin-top:6px">来源：${r.source||'-'} · 棋盘格 ${(r.pattern||[]).join('×')} · 方格 ${r.square_m}m</div>
+    ${previews?`<h3 style="font-size:13px;margin-top:12px">角点检测预览</h3><div class="preview-grid">${previews}</div>`:''}`;
+  $('btnApplyIntri').style.display='inline-block';
+}
+async function applyIntrinsic(){
+  const r=await (await fetch('/api/intrinsic_apply',{method:'POST'})).json();
+  if(!r.ok){alert('应用失败: '+(r.error||''));return;}
+  // 同步填入 stage② 的 K/D 输入框，用户可见
+  $('Kbox').innerHTML=`<div class="grid3">${[0,1,2].map(i=>`<input type="text" class="k" value="${r.K[i].join(',')}">`).join('')}</div>`;
+  $('D').value=r.D.join(',');
+  log('<span class="ok">✓ 已应用棋盘格内参到外参标定（K/D 已填入第②步）</span>');
+  switchStage(2);
+}
+
+(async()=>{
+  fitWrapColumns();
+  await loadConfig();
+  await loadBagRoot();
+  await reloadBags(); await loadResult(); await loadIntrinsicSources(); await loadIntrinsicResult();
+  // 采集表单默认值
+  if(CFG.IMG_TOPIC) $('acqImageTopic').value=CFG.IMG_TOPIC;
+  if(CFG.IMG_TOPIC) $('recImageTopic').value=CFG.IMG_TOPIC;
+  if(CFG.PC_TOPIC) $('recCloudTopic').value=CFG.PC_TOPIC;
+  // URL 支持 ?stage=0|1|2|3 直接进入；兼容旧 ?tab=view3d
+  const q=new URLSearchParams(location.search);
+  const st=+q.get('stage');
+  if(st>=0&&st<=3) switchStage(st);
+  else if(q.get('tab')==='view3d') switchStage(3);
+  const cm=q.get('method');
+  if(cm==='a'||cm==='b') switchCalibMethod(cm);
+})();
+</script>
+</body>
+</html>

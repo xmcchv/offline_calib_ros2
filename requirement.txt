@@ -1,0 +1,11 @@
+# offline_calib_ros2 依赖（按当前环境实际安装版本导出，2026-11-25）
+# 安装：python -m pip install -r requirement.txt
+
+numpy
+scipy
+PyYAML
+Flask
+rosbags
+open3d>=0.20.0
+opencv-contrib-python
+

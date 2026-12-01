@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>棋盘格外参 · 点云板面点选</title>
+<style>
+  :root{--bg:#0f1419;--panel:#1a222b;--line:#2f3d4a;--txt:#e6edf3;--sub:#8b9bab;--accent:#4fc3f7;--ok:#69db7c}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;font-family:"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--txt)}
+  #app{display:flex;height:100vh;overflow:hidden}
+  #panel{width:300px;flex:0 0 300px;background:var(--panel);border-right:1px solid var(--line);
+         overflow-y:auto;padding:14px}
+  #panel h1{font-size:14px;line-height:1.4;margin-bottom:4px}
+  #panel h1 small{display:block;color:var(--sub);font-size:11px;font-weight:400;margin-top:3px}
+  .hint{font-size:11px;color:var(--sub);line-height:1.6;margin:10px 0}
+  .lbl{font-size:11px;color:var(--sub);text-transform:uppercase;letter-spacing:.6px;margin:12px 0 6px}
+  select,input[type=number]{width:100%;font-family:inherit;font-size:12px;color:var(--txt);background:#222d38;
+    border:1px solid var(--line);border-radius:5px;padding:6px 7px}
+  button{width:100%;font-family:inherit;font-size:12px;color:var(--txt);background:#222d38;
+         border:1px solid var(--line);border-radius:6px;padding:8px;cursor:pointer;margin-top:6px}
+  button:hover{background:#2b3a47}
+  button.primary{background:var(--accent);color:#08202a;border-color:var(--accent);font-weight:600}
+  button.primary:hover{background:#81d4fa}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .scene{border:1px solid var(--line);border-radius:6px;padding:7px 8px;margin:6px 0;font-size:11px;line-height:1.5}
+  .scene .rm{float:right;color:#ff8a80;cursor:pointer;border:0;background:none;width:auto;margin:0;padding:0 3px;font-size:13px}
+  .scene b{color:var(--accent)}
+  #stage{flex:1;position:relative;min-width:0}
+  #cv{width:100%;height:100%;display:block;cursor:crosshair}
+  #overlay{position:absolute;top:12px;left:12px;background:rgba(26,34,43,.9);border:1px solid var(--line);
+           border-radius:8px;padding:9px 13px;font-size:12px;line-height:1.7;pointer-events:none}
+  #overlay .k{color:var(--sub);display:inline-block;min-width:70px}
+  #wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+        font-size:14px;color:var(--sub);background:rgba(15,20,25,.75)}
+  .legend{display:flex;align-items:center;gap:7px;font-size:11px;padding:3px 0;color:var(--sub)}
+  .dot{width:10px;height:10px;border-radius:50%;flex:0 0 10px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="panel">
+    <h1>棋盘格外参 · 板面点选<small>旋转拖动 · 滚轮缩放 · 右键平移 · 左键点板面</small></h1>
+    <div class="hint">左键点击雷达点云中的<b>棋盘格板面</b> → 自动球形邻域 PCA 拟合平面（青色高亮为提取点，蓝箭头为法向）。对每个<b>板面朝向不同</b>的场景采一个视角，至少 3 个视角后可联合求解。</div>
+    <div class="hint" id="glWarn" style="display:none;color:#ffd8a8">当前嵌入式浏览器不支持 WebGL，已自动切换到 <b>2D 点云投影模式</b>：拖动旋转、滚轮缩放、左键点板面，操作方式与 3D 一致。需要更流畅的 3D 视图时可点「在新窗口打开」。</div>
+
+    <div class="lbl">数据源</div>
+    <select id="bagSel" onchange="loadCloud()"><option>加载中…</option></select>
+    <div class="hint" id="bagInfo">—</div>
+
+    <div class="lbl">选点参数</div>
+    <div class="hint">球半径：默认 0.30 m。板面大/点稀可调大到 0.5；点密可调小到 0.15。</div>
+    <input type="number" id="radius" value="0.30" min="0.05" max="2.0" step="0.05">
+
+    <div class="lbl">当前视角</div>
+    <div class="hint" id="curInfo">尚未点选板面</div>
+    <div class="lbl">图像角点（当前 bag）</div>
+    <select id="imgSel" onchange="detectPose()"><option>先选 bag</option></select>
+    <div class="hint" id="imgInfo">棋盘格角点自动检测 + solvePnP</div>
+    <button class="primary" id="btnAdd" onclick="addScene()" disabled>＋ 添加此视角到列表</button>
+
+    <div class="lbl">已采集视角（<span id="nScene">0</span>）</div>
+    <div id="sceneList"><div class="hint">尚无视角</div></div>
+    <button id="btnSolve" onclick="solve()" disabled>✓ 联合求解外参（≥3 视角）</button>
+    <button id="btnReset" onclick="resetScenes()">清空视角</button>
+    <div class="hint" id="status">等待加载…</div>
+  </div>
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="overlay">
+      <div><span class="k">显示点数</span><b id="ovPts">-</b></div>
+      <div><span class="k">板面法向</span><b id="ovNormal">-</b></div>
+      <div><span class="k">平面 RMS</span><b id="ovRms">-</b></div>
+    </div>
+    <div id="wait">加载点云中…</div>
+  </div>
+</div>
+
+<script src="/vendor/three.min.js"></script>
+<script src="/vendor/OrbitControls.js"></script>
+<script>
+let renderer, scene, camera, controls, cloudObj=null, planeObj=null, normalArrow=null, clickMark=null;
+let cloudPts=null, curPlane=null, curPose=null, curBag=null, scenes=[];
+let NO_GL=false, fallbackReason='';
+let ctx2d=null, cloudInt=null, drag2d=null;
+let view2d={yaw:-0.6,pitch:0.55,zoom:40,cx:0,cy:0,cz:0};
+const CH_ACTIVE = {yes:true};
+// 由主页面「方法 B」配置传入：棋盘格规格 + 预选 bag
+const QS=new URLSearchParams(location.search);
+const QP=(QS.get('pattern')||'').split(',').map(Number).filter(x=>x>=2);
+const PATTERN=QP.length===2?QP:null;
+const SQ=parseFloat(QS.get('square'));
+const SQUARE=isFinite(SQ)&&SQ>0?SQ:null;
+const PREFER_BAG=QS.get('bag')||'';
+
+function f32(s){const bin=atob(s),buf=new ArrayBuffer(bin.length),u=new Uint8Array(buf);
+  for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Float32Array(buf);}
+function init(){
+  // 数据加载必须在渲染初始化之前：嵌入式预览可能禁用 WebGL，
+  // 不能让渲染器创建失败连带阻断 bag 列表和图像角点检测。
+  loadBags(); refreshScenes();
+  const canvas=document.getElementById('cv');
+  // 先用独立 canvas 探测 WebGL，避免在真实 canvas 上留下失效的 context 导致 2D 也无法创建
+  let hasGL=false;
+  try{const probe=document.createElement('canvas');
+    hasGL=!!(probe.getContext('webgl2')||probe.getContext('webgl')||probe.getContext('experimental-webgl'));
+  }catch(e){hasGL=false;}
+  if(!hasGL){
+    fallbackReason='当前浏览器未提供 WebGL 上下文';
+  }else if(typeof THREE==='undefined'||!THREE.WebGLRenderer||!THREE.OrbitControls){
+    fallbackReason='Three.js 静态资源未加载（请强制刷新页面）';
+  }else{
+    try{
+      renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+      scene=new THREE.Scene(); scene.background=new THREE.Color(0x0f1419);
+      camera=new THREE.PerspectiveCamera(50,1,0.01,1000); camera.up.set(0,0,1);
+      controls=new THREE.OrbitControls(camera,renderer.domElement); controls.enableDamping=true;
+      const grid=new THREE.GridHelper(20,20,0x30404d,0x22303b); grid.rotation.x=Math.PI/2; scene.add(grid);
+      canvas.addEventListener('pointerdown',onPointerDown);
+      (function loop(){requestAnimationFrame(loop);resize();controls.update();renderer.render(scene,camera);})();
+      return;
+    }catch(e){fallbackReason='WebGL 渲染器创建失败：'+e.message;console.warn('WebGL 初始化失败，回退 2D:',e);}
+  }
+  init2D();
+}
+function resize(){const w=document.getElementById('cv').clientWidth,h=document.getElementById('cv').clientHeight;
+  if(!w||!h)return; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix();}
+function clearObj(o){if(!o||!scene)return;scene.remove(o);o.traverse?.(x=>{if(x.geometry)x.geometry.dispose();if(x.material)x.material.dispose();});}
+
+// ---- 无 WebGL 时的 2D 点云投影后端（Canvas 2D）----
+// 与 3D 版共用同一套数据/API：只是把点云手动投影到画布，交互语义完全一致。
+function init2D(){
+  NO_GL=true;
+  const cv=document.getElementById('cv');
+  ctx2d=cv.getContext('2d',{alpha:false});
+  document.getElementById('glWarn').innerHTML='<b>已切换到 2D 点云投影模式</b>（'+fallbackReason+'）：拖动旋转、滚轮缩放、左键点板面，操作方式与 3D 一致。3D 视图可尝试强制刷新页面（Ctrl+F5）。';
+  document.getElementById('glWarn').style.display='block';
+  document.getElementById('status').textContent='已切换到 2D 投影模式：拖动旋转、滚轮缩放、左键点板面';
+  cv.addEventListener('contextmenu',e=>e.preventDefault());
+  cv.addEventListener('pointerdown',e=>{
+    drag2d={x:e.clientX,y:e.clientY,moved:0,button:e.button};
+    cv.setPointerCapture?.(e.pointerId);
+  });
+  cv.addEventListener('pointermove',e=>{
+    if(!drag2d||!ctx2d)return;
+    const dx=e.clientX-drag2d.x, dy=e.clientY-drag2d.y;
+    drag2d.moved+=Math.abs(dx)+Math.abs(dy);
+    if(drag2d.button===2){
+      const c=Math.cos(view2d.yaw), s=Math.sin(view2d.yaw);
+      view2d.cx-=(dx*c-dy*s)/view2d.zoom;
+      view2d.cy-=(dx*s+dy*c)/view2d.zoom;
+    }else{
+      view2d.yaw+=dx*0.008;
+      view2d.pitch=Math.max(-1.45,Math.min(1.45,view2d.pitch-dy*0.008));
+    }
+    drag2d.x=e.clientX; drag2d.y=e.clientY;
+    draw2d();
+  });
+  cv.addEventListener('pointerup',e=>{
+    if(!drag2d)return;
+    const click=drag2d.button===0&&drag2d.moved<5;
+    drag2d=null;
+    if(click)onPointerDown2D(e);
+  });
+  cv.addEventListener('wheel',e=>{
+    e.preventDefault();
+    view2d.zoom=Math.max(2,Math.min(500,view2d.zoom*Math.exp(-e.deltaY*0.0012)));
+    draw2d();
+  },{passive:false});
+  window.addEventListener('resize',resize2d);
+  resize2d();
+}
+function resize2d(){
+  if(!ctx2d)return;
+  const cv=document.getElementById('cv'), dpr=Math.min(window.devicePixelRatio||1,2);
+  const w=cv.clientWidth,h=cv.clientHeight; if(!w||!h)return;
+  cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr);
+  ctx2d.setTransform(dpr,0,0,dpr,0,0);
+  draw2d();
+}
+function proj2d(x,y,z){
+  const cv=document.getElementById('cv'), W=cv.clientWidth,H=cv.clientHeight;
+  const dx=x-view2d.cx, dy=y-view2d.cy, dz=z-view2d.cz;
+  const c=Math.cos(view2d.yaw), s=Math.sin(view2d.yaw);
+  const x1=dx*c-dy*s, y1=dx*s+dy*c;
+  const cp=Math.cos(view2d.pitch), sp=Math.sin(view2d.pitch);
+  const y2=y1*cp-dz*sp, d=y1*sp+dz*cp;
+  return {x:W/2+x1*view2d.zoom, y:H/2-y2*view2d.zoom, d:d};
+}
+function draw2d(){
+  if(!ctx2d)return;
+  const cv=document.getElementById('cv'), W=cv.clientWidth,H=cv.clientHeight;
+  ctx2d.fillStyle='#0f1419'; ctx2d.fillRect(0,0,W,H);
+  ctx2d.strokeStyle='#22303b'; ctx2d.lineWidth=1; ctx2d.beginPath();
+  ctx2d.moveTo(W/2,0);ctx2d.lineTo(W/2,H);ctx2d.moveTo(0,H/2);ctx2d.lineTo(W,H/2);ctx2d.stroke();
+  if(!cloudPts){return;}
+  const buckets=Array.from({length:8},()=>[]);
+  for(let i=0;i<cloudPts.length;i+=3){
+    const q=proj2d(cloudPts[i],cloudPts[i+1],cloudPts[i+2]);
+    if(q.x<0||q.x>W||q.y<0||q.y>H)continue;
+    const v=cloudInt?Math.min(7,Math.max(0,Math.floor((cloudInt[i/3]-20)/100*8))):4;
+    buckets[v].push(q.x,q.y);
+  }
+  for(let b=0;b<8;b++){
+    const arr=buckets[b]; if(!arr.length)continue;
+    const g=0.25+0.70*b/7, gi=Math.round(g*255);
+    ctx2d.fillStyle='rgb('+gi+','+gi+','+Math.min(255,gi+12)+')';
+    ctx2d.beginPath();
+    for(let i=0;i<arr.length;i+=2)ctx2d.rect(arr[i],arr[i+1],1.4,1.4);
+    ctx2d.fill();
+  }
+  if(curPlane){
+    ctx2d.fillStyle='#4fc3f7'; ctx2d.beginPath();
+    const p=curPlane.xyz;
+    for(let i=0;i<p.length;i+=3){
+      const q=proj2d(p[i],p[i+1],p[i+2]);
+      if(q.x>=0&&q.x<=W&&q.y>=0&&q.y<=H)ctx2d.rect(q.x-1,q.y-1,2.6,2.6);
+    }
+    ctx2d.fill();
+    const c=proj2d(...curPlane.center);
+    const t=proj2d(curPlane.center[0]+curPlane.normal[0]*0.5,
+                   curPlane.center[1]+curPlane.normal[1]*0.5,
+                   curPlane.center[2]+curPlane.normal[2]*0.5);
+    ctx2d.strokeStyle='#69db7c'; ctx2d.lineWidth=2;
+    ctx2d.beginPath();ctx2d.moveTo(c.x,c.y);ctx2d.lineTo(t.x,t.y);ctx2d.stroke();
+    const m=proj2d(...curPlane.seed);
+    ctx2d.fillStyle='#ff5252';ctx2d.beginPath();ctx2d.arc(m.x,m.y,4,0,Math.PI*2);ctx2d.fill();
+  }
+}
+function fitView2d(){
+  if(!cloudPts||!cloudPts.length)return;
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,z0=1e9,z1=-1e9;
+  for(let i=0;i<cloudPts.length;i+=3){
+    x0=Math.min(x0,cloudPts[i]);x1=Math.max(x1,cloudPts[i]);
+    y0=Math.min(y0,cloudPts[i+1]);y1=Math.max(y1,cloudPts[i+1]);
+    z0=Math.min(z0,cloudPts[i+2]);z1=Math.max(z1,cloudPts[i+2]);
+  }
+  view2d.cx=(x0+x1)/2; view2d.cy=(y0+y1)/2; view2d.cz=(z0+z1)/2;
+  const cv=document.getElementById('cv');
+  const span=Math.max(x1-x0,y1-y0,z1-z0,1);
+  view2d.zoom=Math.max(4,Math.min(cv.clientWidth,cv.clientHeight)*0.78/span);
+  draw2d();
+}
+function pick2d(ev){
+  if(!cloudPts)return null;
+  const rect=document.getElementById('cv').getBoundingClientRect();
+  const mx=ev.clientX-rect.left, my=ev.clientY-rect.top;
+  let best=-1,bd=100,bDepth=1e9;
+  for(let i=0;i<cloudPts.length;i+=3){
+    const q=proj2d(cloudPts[i],cloudPts[i+1],cloudPts[i+2]);
+    if(q.x<0||q.y<0||q.x>rect.width||q.y>rect.height)continue;
+    const d=(q.x-mx)*(q.x-mx)+(q.y-my)*(q.y-my);
+    if(d<bd-4||(d<=bd+4&&q.d<bDepth)){bd=d;bDepth=q.d;best=i;}
+  }
+  if(best<0)return null;
+  return [cloudPts[best],cloudPts[best+1],cloudPts[best+2]];
+}
+async function onPointerDown2D(ev){
+  const seed=pick2d(ev);
+  if(!seed){document.getElementById('status').textContent='未拾取到点云，请点在板面上';return;}
+  await fitPlaneAt(seed);
+}
+
+async function loadBags(){
+  const sel=document.getElementById('bagSel');
+  try{
+    const resp=await fetch('/api/cb_ext/bags');
+    if(!resp.ok)throw new Error('HTTP '+resp.status);
+    const j=await resp.json();
+    sel.innerHTML='';
+    (j.bags||[]).forEach(b=>{const o=document.createElement('option');o.value=b.bag;
+      o.textContent=b.bag.slice(-16)+' ('+b.n_images+'图)';sel.appendChild(o);});
+    if(!sel.options.length)sel.innerHTML='<option>（无已抽取数据）</option>';
+    if(PREFER_BAG && [...sel.options].some(o=>o.value===PREFER_BAG)) sel.value=PREFER_BAG;
+    if(sel.options.length && sel.value)loadCloud();
+  }catch(e){
+    sel.innerHTML='<option>数据读取失败</option>';
+    document.getElementById('status').textContent='读取抽取数据失败: '+e.message;
+    document.getElementById('wait').style.display='none';
+  }
+}
+async function loadCloud(){
+  curBag=document.getElementById('bagSel').value; if(!curBag)return;
+  clearObj(cloudObj); clearObj(planeObj); clearObj(normalArrow); clearObj(clickMark);
+  cloudObj=planeObj=normalArrow=clickMark=null; cloudPts=null; curPlane=null; curPose=null;
+  document.getElementById('wait').style.display='flex';
+  document.getElementById('btnAdd').disabled=true;
+  let j;
+  try{
+    const resp=await fetch('/api/cb_ext/scene_data',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({bag:curBag,max_points:120000})});
+    if(!resp.ok)throw new Error('HTTP '+resp.status);
+    j=await resp.json();
+  }catch(e){document.getElementById('status').textContent='载入失败: '+e.message;
+    document.getElementById('wait').style.display='none';return;}
+  if(!j.ok){document.getElementById('status').textContent='载入失败: '+(j.reason||'');
+    document.getElementById('wait').style.display='none';return;}
+  cloudPts=f32(j.cloud_xyz); const it=f32(j.cloud_int); cloudInt=it;
+  document.getElementById('ovPts').textContent=(cloudPts.length/3).toLocaleString();
+  document.getElementById('bagInfo').textContent=curBag.slice(-16)+' · '+(cloudPts.length/3).toLocaleString()+' 点';
+  document.getElementById('wait').style.display='none';
+  if(!NO_GL){
+    const pos=new Float32Array(cloudPts.length), col=new Float32Array(cloudPts.length);
+    const th=j.intensity_th||60;
+    for(let i=0;i<cloudPts.length/3;i++){
+      pos[i*3]=cloudPts[i*3];pos[i*3+1]=cloudPts[i*3+1];pos[i*3+2]=cloudPts[i*3+2];
+      const v=Math.min(1,Math.max(0,(it[i]-(th-40))/110)); const g=0.22+0.72*v;
+      col[i*3]=g;col[i*3+1]=g;col[i*3+2]=Math.min(1,g+0.05);
+    }
+    const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+    geo.setAttribute('color',new THREE.BufferAttribute(col,3));
+    cloudObj=new THREE.Points(geo,new THREE.PointsMaterial({size:2.0,vertexColors:true,sizeAttenuation:false}));
+    scene.add(cloudObj);
+  }
+  // 图像列表
+  try{
+    const imgs=await (await fetch('/api/cb_ext/bags')).json();
+    const nb=(imgs.bags.find(b=>b.bag===curBag)||{}).n_images||0;
+    const is=document.getElementById('imgSel');is.innerHTML='';
+    for(let i=0;i<nb;i++){const o=document.createElement('option');o.value=i;o.textContent='图像 #'+i;is.appendChild(o);}
+    if(nb)detectPose();
+  }catch(e){document.getElementById('imgInfo').textContent='图像列表读取失败: '+e.message;}
+  if(NO_GL){fitView2d();}else{fitView();}
+}
+function fitView(){
+  if(!cloudPts||!cloudPts.length)return;
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,z0=1e9,z1=-1e9;
+  for(let i=0;i<cloudPts.length;i+=3){
+    x0=Math.min(x0,cloudPts[i]);x1=Math.max(x1,cloudPts[i]);
+    y0=Math.min(y0,cloudPts[i+1]);y1=Math.max(y1,cloudPts[i+1]);
+    z0=Math.min(z0,cloudPts[i+2]);z1=Math.max(z1,cloudPts[i+2]);
+  }
+  const cx=(x0+x1)/2,cy=(y0+y1)/2,cz=(z0+z1)/2,span=Math.max(x1-x0,y1-y0,z1-z0,2);
+  camera.position.set(cx+span*0.8,cy-span*0.9,cz+span*0.6);
+  controls.target.set(cx,cy,cz); controls.update();
+}
+// 射线拾取：在显示点云里找离射线最近的点（阈值随相机距离缩放）
+function pickPointOnRay(ev){
+  if(!cloudPts)return null;
+  const rect=document.getElementById('cv').getBoundingClientRect();
+  const nx=((ev.clientX-rect.left)/rect.width)*2-1, ny=-((ev.clientY-rect.top)/rect.height)*2+1;
+  const ray=new THREE.Raycaster(); ray.params.Points.threshold=0.10;
+  ray.setFromCamera(new THREE.Vector2(nx,ny),camera);
+  const geo=cloudObj.geometry; const pts=geo.attributes.position;
+  const v=new THREE.Vector3(), rayOrigin=ray.ray.origin, dir=ray.ray.direction;
+  let best=-1,bestD=1e9;
+  for(let i=0;i<pts.count;i++){
+    v.fromBufferAttribute(pts,i);
+    const t=v.clone().sub(rayOrigin).dot(dir); if(t<0)continue;
+    const perp=rayOrigin.clone().addScaledVector(dir,t).distanceTo(v);
+    if(perp<bestD){bestD=perp;best=i;}
+  }
+  if(best<0||bestD>0.25)return null;
+  return [cloudPts[best*3],cloudPts[best*3+1],cloudPts[best*3+2]];
+}
+async function onPointerDown(ev){
+  if(ev.button!==0||!CH_ACTIVE.yes||!cloudPts||NO_GL)return;
+  const seed=pickPointOnRay(ev);
+  if(!seed){document.getElementById('status').textContent='未拾取到点云，请点在板面上';return;}
+  await fitPlaneAt(seed);
+}
+async function fitPlaneAt(seed){
+  if(!seed)return;
+  document.getElementById('status').textContent='拟合板面中…';
+  const radius=parseFloat(document.getElementById('radius').value)||0.30;
+  const j=await (await fetch('/api/cb_ext/pick_plane',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({bag:curBag,center:seed,radius:radius,max_points:4000})})).json();
+  if(!j.ok){document.getElementById('status').textContent='拟合失败: '+(j.reason||'');return;}
+  curPlane={center:j.plane_center,normal:j.normal,rms:j.rms_m,n_used:j.n_used,
+            xyz:f32(j.cloud_xyz),seed:seed};
+  showPlane();
+  document.getElementById('curInfo').innerHTML='法向 ['+j.normal.map(x=>x.toFixed(3)).join(',')+'] · RMS '+(j.rms_m*1000).toFixed(1)+'mm · '+j.n_used+' 点';
+  document.getElementById('ovNormal').textContent=j.normal.map(x=>x.toFixed(2)).join(',');
+  document.getElementById('ovRms').textContent=(j.rms_m*1000).toFixed(1)+' mm';
+  document.getElementById('status').textContent='✓ 板面已拟合。请确认图像角点，然后点「添加此视角」。';
+  refreshAddBtn();
+}
+function showPlane(){
+  if(NO_GL){draw2d();return;}
+  clearObj(planeObj);clearObj(normalArrow);clearObj(clickMark);
+  if(!curPlane)return;
+  const p=curPlane.xyz,geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(p.slice(),3));
+  planeObj=new THREE.Points(geo,new THREE.PointsMaterial({color:0x4fc3f7,size:3.2,sizeAttenuation:false}));
+  scene.add(planeObj);
+  const c=new THREE.Vector3(...curPlane.center),n=new THREE.Vector3(...curPlane.normal);
+  normalArrow=new THREE.ArrowHelper(n,c,0.5,0x69db7c,0.12,0.06);scene.add(normalArrow);
+  clickMark=new THREE.Mesh(new THREE.SphereGeometry(0.04,10,8),new THREE.MeshBasicMaterial({color:0xff5252}));
+  clickMark.position.set(...curPlane.seed);scene.add(clickMark);
+}
+async function detectPose(){
+  const idx=parseInt(document.getElementById('imgSel').value||'0');
+  document.getElementById('imgInfo').textContent='检测中…';
+  const body={bag:curBag,image_index:idx};
+  if(PATTERN) body.pattern=PATTERN;
+  if(SQUARE) body.square_m=SQUARE;
+  const j=await (await fetch('/api/cb_ext/pick_image',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)})).json();
+  if(!j.ok){curPose=null;document.getElementById('imgInfo').textContent='失败: '+(j.reason||'');refreshAddBtn();return;}
+  curPose={n_cam:j.n_cam,p_cam:j.p_cam,err_px:j.err_px,image:j.image,image_index:idx};
+  document.getElementById('imgInfo').innerHTML=j.image+' · 角点 RMS '+j.err_px.toFixed(3)+'px · n_cam ['+j.n_cam.map(x=>x.toFixed(2)).join(',')+']';
+  refreshAddBtn();
+}
+function refreshAddBtn(){document.getElementById('btnAdd').disabled=!(curPlane&&curPose);}
+async function addScene(){
+  if(!curPlane||!curPose)return;
+  const pts=[]; for(let i=0;i<curPlane.xyz.length;i+=3)pts.push([curPlane.xyz[i],curPlane.xyz[i+1],curPlane.xyz[i+2]]);
+  const sc={bag:curBag,image:curPose.image,n_cam:curPose.n_cam,p_cam:curPose.p_cam,
+    n_lidar:curPlane.normal,lidar_points:pts,
+    err_px:curPose.err_px,plane_rms_m:curPlane.rms};
+  const j=await (await fetch('/api/cb_ext/add_scene',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(sc)})).json();
+  if(j.ok){await refreshScenes();document.getElementById('status').textContent='✓ 已添加视角 '+j.n_scenes;
+    curPlane=null;clearObj(planeObj);clearObj(normalArrow);clearObj(clickMark);
+    if(NO_GL)draw2d();
+    document.getElementById('btnAdd').disabled=true;}
+}
+async function refreshScenes(){
+  const j=await (await fetch('/api/cb_ext/status')).json(); scenes=j.scenes||[];
+  document.getElementById('nScene').textContent=scenes.length;
+  const host=document.getElementById('sceneList');
+  if(!scenes.length){host.innerHTML='<div class="hint">尚无视角</div>';}
+  else{host.innerHTML=scenes.map((s,i)=>'<div class="scene"><span class="rm" onclick="removeScene('+i+')">×</span>'+
+    '<b>#'+(i+1)+'</b> '+s.bag.slice(-14)+' · '+s.image+'<br>'+s.n_used+' 点 · 角点 '+Number(s.err_px).toFixed(2)+'px</div>').join('');}
+  document.getElementById('btnSolve').disabled=scenes.length<3;
+}
+async function removeScene(i){await fetch('/api/cb_ext/remove_scene',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({index:i})});await refreshScenes();}
+async function resetScenes(){await fetch('/api/cb_ext/reset',{method:'POST'});await refreshScenes();document.getElementById('status').textContent='已清空视角';}
+async function solve(){
+  document.getElementById('status').textContent='求解中…';
+  const j=await (await fetch('/api/cb_ext/solve',{method:'POST'})).json();
+  if(!j.ok){document.getElementById('status').textContent='失败: '+(j.reason||'');return;}
+  document.getElementById('status').textContent='✓ 已求解，结果见主页面；可关闭本页。';
+  const st=await pollJob();
+  if(st.result&&st.result.ok)parent.postMessage({type:'cb_ext_solved',result:st.result},'*');
+}
+async function pollJob(){for(let i=0;i<40;i++){
+  const j=await (await fetch('/api/cb_ext/result')).json();
+  if(j.job&&!j.job.running)return j;
+  await new Promise(r=>setTimeout(r,300));
+}return {};}
+init();
+</script>
+</body>
+</html>
