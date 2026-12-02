@@ -154,9 +154,9 @@ The GUI top bar is the full pipeline, executed left to right:
 | **3 Validation** | stage 3 | **Quality diagnostics** (3D view of board poses across bags: LiDAR/camera frames, normal-density sphere, error lines) plus interactive 3D (geometry check / RGB point cloud / camera view / frame-synchronized view / adjustable time window), **static image output** (2×2 composite with low-intensity filtered RGB mapping) and reprojection overlays. |
 
 Stage 2 begins with a shared "Data preparation · Select Bag Scene" card to set the bag root,
-confirm topics and extract data. The **Method A / Method B** tabs then switch between
-independent configuration panels (ROI only in A, checkerboard spec only in B). Runtime logs,
-calibration results and reprojection overlays on the right are shared by both methods.
+confirm topics and extract data. The **Method A / Method B / Method C** tabs then switch between
+independent configuration panels (ROI only in A, checkerboard spec only in B, ring detection in C).
+Runtime logs, calibration results and reprojection overlays on the right are shared by all methods.
 Results are saved separately and never overwrite each other:
 
 - **Method A (default, circle-hole board)**: point-to-point SVD between ArUco-derived camera
@@ -181,6 +181,15 @@ Results are saved separately and never overwrite each other:
   `calibration_before_chessboard.json`) so 3D visualization and RGB mapping update
   immediately. Verified on synthetic data: 0.1° rotation and 2.7 mm translation error at
   2 mm noise.
+- **Method C (high-reflectivity rings, experimental)**: the camera side is identical to
+  method A (ArUco → circle centers); the LiDAR side extracts high-reflectivity rings from
+  intensity (Otsu 128 bins + foreground p15 + relative high → max, voxel max-intensity
+  retention → Euclidean clustering → Huber IRLS circle fit → 0.5×0.4 m rectangle filter),
+  ported from FAST-Calib2. Currently only a **detection preview** is provided
+  (`/api/ring_ext/detect`); no extrinsic solving. The algorithm chain is verified on
+  synthetic ring clouds (center recovery error < 1 mm), but intensity thresholds and
+  clustering parameters need real high-reflect board data; the current hollow-hole board
+  is not applicable. Target definition: `config/targets/high_reflect_ring.json`.
 
 - Stage 1 defaults to **7×4 inner corners and 0.08 m squares** (matching
   `scripts/collect_calib_img.py` and `chessboard_calib.py`); change them on the page for a
@@ -426,10 +435,10 @@ python validate_open3d.py    # 4: interactive Open3D check (keys 1/2/3 switch in
 ```
 offline_calib_ros2/
 ├── config.py                # unified configuration: paths, persistence, targets and board geometry
-├── detectors/               # unified detection contract: base.py (protocol/registry) + circle_aruco.py + chessboard.py
+├── detectors/               # unified detection contract: base.py (protocol/registry) + circle_aruco.py + chessboard.py + ring_detect.py (method C) / high_reflect_ring.py
 ├── scene_model.py           # unified Scene model (bidirectionally compatible with calibration.json scenes)
 ├── config/
-│   ├── targets/             # target definitions: circle_aruco.json / chessboard.json
+│   ├── targets/             # target definitions: circle_aruco.json / chessboard.json / high_reflect_ring.json
 │   ├── intrinsics.json      # camera intrinsics: stage 1 result (single source)
 │   ├── calibration.json     # official extrinsics, read by GUI / validation / live node
 │   ├── calibration_auto.json# raw CLI automatic calibration output (does not overwrite calibration.json)
@@ -463,6 +472,7 @@ offline_calib_ros2/
 │   ├── intrinsic.py         # checkerboard intrinsic calibration APIs
 │   ├── extrinsic.py         # extraction / ROI confirmation / method A calibration / results
 │   ├── chessboard_ext.py    # method B APIs: pick plane / image corners / scenes / solve / adopt
+│   ├── ring_ext.py          # method C high-reflect ring detection preview APIs (experimental)
 │   ├── scene_builder.py     # point coloring, z-buffer, behind-object cleanup, helper geometry
 │   ├── scene.py             # 3D pages and /api/scene
 │   ├── viz_report.py        # stage 3 static image generation and APIs

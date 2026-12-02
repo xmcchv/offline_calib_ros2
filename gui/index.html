@@ -51,6 +51,7 @@
   .methodtabs .mtab:hover{background:#fff}
   .methodtabs .mtab.active{background:#fff;color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.10)}
   .methodtabs .mtab[data-m="b"].active{color:#0369a1}
+  .methodtabs .mtab[data-m="c"].active{color:#b45309}
   table{width:100%;border-collapse:collapse;font-size:12px}
   th,td{border:1px solid var(--line);padding:6px 8px;text-align:left}
   th{background:#f3f4f6;font-weight:600}
@@ -367,6 +368,7 @@
     <div class="methodtabs">
       <div class="mtab active" data-m="a" onclick="switchCalibMethod('a')">方法 A · 圆孔自动标定</div>
       <div class="mtab" data-m="b" onclick="switchCalibMethod('b')">方法 B · 棋盘格平面标定</div>
+      <div class="mtab" data-m="c" onclick="switchCalibMethod('c')">方法 C · 高反圆环（实验）</div>
     </div>
 
     <div class="card">
@@ -508,6 +510,20 @@
       <div id="cbExtResult" style="margin-top:6px"></div>
     </div>
     </div><!-- /calib-panel-b -->
+
+    <div id="calib-panel-c" class="hidden">
+    <div class="card" style="border-left:3px solid #b45309">
+      <h2>方法 C · 高反圆环强度检测 <span class="badge" style="background:#b45309">实验性</span></h2>
+      <div class="hint" style="margin-top:0">相机侧与方法 A 相同（ArUco → 圆心），雷达侧改由点云强度提取高反圆环（Otsu + 聚类 + 鲁棒圆拟合）。当前仅提供<b>检测预览</b>，不做外参求解；需高反圆环标定板录制的数据。</div>
+      <div class="selhint" style="margin-top:8px">当前镂空圆孔板数据不适用（孔内无回波、板面无高反环）。强度阈值与聚类参数需用真实高反环板数据标定。</div>
+      <div class="btnrow" style="margin-top:10px">
+        <button class="secondary" id="btnRingCfg" onclick="loadRingCfg()">加载靶标配置</button>
+        <button id="btnRingDetect" onclick="ringDetect()">检测预览（选中 bag）</button>
+      </div>
+      <div id="ringCfgMsg" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
+      <div id="ringResult" style="margin-top:8px"></div>
+    </div>
+    </div><!-- /calib-panel-c -->
   </div>
 
   <!-- 右侧：结果 -->
@@ -628,6 +644,7 @@ let ROI_DB = {};                 // 人工确认的 ROI: {bag: [xmin,xmax,ymin,y
 let BAG_ROOT = '';               // 当前 bag 根目录（内参/外参共用）
 let INTRI_BAGS = [], intriSelected = new Set();  // 内参阶段的 bag 多选
 const $=id=>document.getElementById(id);
+const escHtml=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // ---------------- 图片放大预览：document 级事件委托，覆盖所有 img（含动态生成） ----------------
 const LB={box:null,stage:null,img:null,caption:null,counter:null,zoomTag:null,
@@ -1449,15 +1466,49 @@ function fitWrapColumns(){
 }
 window.addEventListener('resize',fitWrapColumns);
 
-// 阶段②：方法 A / B 各自的配置面板
+// 阶段②：方法 A / B / C 各自的配置面板
 let CALIB_METHOD='a';
 function switchCalibMethod(m){
   CALIB_METHOD=m;
   document.querySelectorAll('.methodtabs .mtab').forEach(x=>x.classList.toggle('active',x.dataset.m===m));
   $('calib-panel-a').classList.toggle('hidden',m!=='a');
   $('calib-panel-b').classList.toggle('hidden',m!=='b');
+  $('calib-panel-c').classList.toggle('hidden',m!=='c');
   fitWrapColumns();
+  if(m==='c') loadRingCfg();
   if(m==='b') refreshCbExt();
+}
+
+// ---------------- 方法 C：高反圆环检测预览（实验性） ----------------
+async function loadRingCfg(){
+  try{
+    const r=await fetchJsonChecked('/api/ring_ext/config');
+    const t=r.target||{};
+    $('ringCfgMsg').innerHTML='<span style="color:#b45309">实验性</span> · 靶标 '+escHtml(t.name||'高反圆环')+
+      ' · 几何 '+(t.geometry?('圆心距 '+t.geometry.DELTA_WIDTH_CIRC+'×'+t.geometry.DELTA_HEIGHT_CIRC+'m, 环半径 '+t.geometry.CIRCLE_RADIUS+'m'):'')+
+      ' · Otsu '+((r.detection||{}).otsu_bins||128)+' bin';
+  }catch(e){ $('ringCfgMsg').innerHTML='<span class="er">'+escHtml(e.message)+'</span>'; }
+}
+
+async function ringDetect(){
+  const bags=[...selected];
+  if(!bags.length){ $('ringResult').innerHTML='<span class="er">请先在上方选择 bag 场景</span>'; return; }
+  $('ringResult').innerHTML='<span style="color:var(--muted)">检测中…</span>';
+  try{
+    const r=await fetchJsonChecked('/api/ring_ext/detect',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({bag:bags[0]})
+    });
+    if(!r.ok){ $('ringResult').innerHTML='<span class="er">'+(r.reason?'检测失败: '+escHtml(r.reason):'检测失败')+'</span>'; return; }
+    const th=r.threshold_info||{};
+    const c=r.centers||[];
+    let h='<div style="color:var(--ok);font-size:12px">✓ 检出 4 个圆环</div>'+
+      '<div style="font-size:11.5px;color:var(--muted);margin:5px 0">强度阈值 '+th.threshold+' (Otsu '+th.otsu+', p15 '+th.foreground_p15+', 相对高位 '+th.relative_high+') · 候选 '+((r.candidates||[]).length)+' · 矩形误差 '+(r.rect_err!=null?r.rect_err.toFixed(4):'—')+'m</div>'+
+      '<table style="font-size:11.5px"><tr><th>#</th><th>x</th><th>y</th><th>z</th></tr>';
+    c.forEach((p,i)=>{ h+='<tr><td>'+(i+1)+'</td><td class="num">'+p[0].toFixed(4)+'</td><td class="num">'+p[1].toFixed(4)+'</td><td class="num">'+p[2].toFixed(4)+'</td></tr>'; });
+    h+='</table><div class="hint" style="margin-top:6px">仅为检测预览，未做外参求解；真实精度需用高反环板数据验证。</div>';
+    $('ringResult').innerHTML=h;
+  }catch(e){ $('ringResult').innerHTML='<span class="er">'+escHtml(e.message)+'</span>'; }
 }
 
 function switchStage(n){

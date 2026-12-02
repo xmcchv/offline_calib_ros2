@@ -14,9 +14,10 @@ Detection 是纯数据：
 from .base import Detection, Detector, get_detector, detect_scene, register, registered_types
 
 # 注册内置检测器；新靶标在各自模块内 register 或从此处扩展。
-from . import circle_aruco, chessboard  # noqa: E402,F401
+from . import circle_aruco, chessboard, high_reflect_ring  # noqa: E402,F401
 register("circle_aruco", circle_aruco.CircleArucoDetector)
 register("chessboard", chessboard.ChessboardDetector)
+register("high_reflect_ring", high_reflect_ring.HighReflectRingDetector)
 
 __all__ = ["Detection", "Detector", "get_detector", "detect_scene", "register",
            "registered_types"]

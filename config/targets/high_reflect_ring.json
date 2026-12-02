@@ -1,0 +1,37 @@
+{
+  "id": "high_reflect_ring",
+  "name": "高反圆环标定板（方法 C，实验性）",
+  "type": "high_reflect_ring",
+  "feature_type": "circle_center",
+  "n_features": 4,
+  "experimental": true,
+  "layout": {
+    "aruco_ids": [1, 2, 4, 3],
+    "corner_order": [[-1, 1], [1, 1], [1, -1], [-1, -1]],
+    "ring_type": "annulus"
+  },
+  "geometry": {
+    "MARKER_SIZE": 0.16,
+    "DELTA_WIDTH_QR": 0.55,
+    "DELTA_HEIGHT_QR": 0.35,
+    "DELTA_WIDTH_CIRC": 0.5,
+    "DELTA_HEIGHT_CIRC": 0.39,
+    "CIRCLE_RADIUS": 0.12,
+    "BOARD_W": 1.4,
+    "BOARD_H": 1.0
+  },
+  "detection": {
+    "otsu_bins": 128,
+    "foreground_low_q": 0.15,
+    "relative_high_weight": 0.55,
+    "min_intensity_points": 20,
+    "voxel_leaf": 0.05,
+    "cluster_tolerance": 0.08,
+    "min_cluster_points": 30,
+    "huber_delta": 0.02,
+    "irls_iterations": 20,
+    "radius_tolerance": 0.05,
+    "fit_error_max": 0.03
+  },
+  "notes": "实验性：相机侧与方法 A 相同（ArUco + 圆心），雷达侧改用强度阈值提取高反圆环后鲁棒圆拟合。强度阈值与聚类参数需用真实高反环板数据标定；当前镂空圆孔板数据不适用。"
+}

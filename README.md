@@ -131,8 +131,8 @@ GUI 顶部是完整的标定流水线，按步骤从左到右执行：
 | **③ 可视化检验** | stage 3 | **质量诊断**（多场景标定板位姿三维视图：雷达系/相机系、法向分布球、误差连线）+ 交互式 3D（几何校验 / RGB 彩色点云 / 相机视角 / 逐帧同步 / 拖动时间窗口）+ **可视化图片输出**（四象限复合图，含低强度过滤的 RGB 映射）+ 重投影叠加图 |
 
 阶段②左侧先用公共卡片「数据准备 · 选择 Bag 场景」配置 bag 根目录、确认图像/点云话题并抽取数据，
-再通过「方法 A / 方法 B」选项卡切换到各自的配置面板（ROI 只在 A、棋盘格规格只在 B）。
-右侧运行日志 / 标定结果 / 重投影叠加图为两方法共用。两种外参标定方法结果分开保存、互不覆盖：
+再通过「方法 A / 方法 B / 方法 C」选项卡切换到各自的配置面板（ROI 只在 A、棋盘格规格只在 B、高反环检测在 C）。
+右侧运行日志 / 标定结果 / 重投影叠加图为各方法共用。外参标定方法结果分开保存、互不覆盖：
 - **方法 A（默认，圆孔板）**：ArUco + 4 圆孔圆心点对点 SVD，全自动，精度最高（当前 4.65mm / 0.48px）。
   「雷达 ROI 确认」是给它提供人工初始框的可选辅助，不改变算法，不是另一个独立方法。
 - **方法 B（棋盘格平面，备选）**：图像自动检测棋盘格角点 `solvePnP` 得到 board 平面位姿
@@ -148,6 +148,12 @@ GUI 顶部是完整的标定流水线，按步骤从左到右执行：
   求解后可点「采用为正式外参」写入 `calibration.json`（原文件自动备份为
   `calibration_before_chessboard.json`），使 3D 可视化 / RGB 映射等下游立即生效。
   数学已用合成数据验证（2mm 噪声下旋转误差 0.1°、平移 2.7mm）。
+- **方法 C（高反圆环，实验性）**：相机侧与方法 A 相同（ArUco → 圆心），
+  雷达侧从点云强度提取高反圆环（Otsu 128 bin + 前景 15 分位 + 相对高位取最大 →
+  体素保留最高强度点 → 欧氏聚类 → Huber IRLS 圆拟合 → 0.5×0.4m 矩形几何筛选），
+  移植自 FAST-Calib2。当前只提供**检测预览**（`/api/ring_ext/detect`），不做外参求解；
+  算法链路已用合成高反环点云验证（圆心恢复误差 <1mm），但强度阈值/聚类参数需真实
+  高反环板数据标定，当前镂空圆孔板数据不适用。靶标定义在 `config/targets/high_reflect_ring.json`。
 
 - 第①步棋盘格默认 **7×4 内角点、方格 0.08m**（与 `scripts/collect_calib_img.py`、
   `chessboard_calib.py` 的默认值一致），可在页面按实物修改；标定为标准张氏方法
@@ -361,7 +367,7 @@ python validate_open3d.py    # ④ Open3D 交互校验（桌面窗口，按 1/2/
 ```
 offline_calib_ros2/
 ├── config.py                # 统一配置：路径常量、持久化配置加载/保存、靶标与板几何
-├── detectors/               # 统一检测契约：base.py（协议/注册）+ circle_aruco.py + chessboard.py
+├── detectors/               # 统一检测契约：base.py（协议/注册）+ circle_aruco.py + chessboard.py + ring_detect.py（方法C）/ high_reflect_ring.py
 ├── scene_model.py           # 统一场景模型 Scene（与 calibration.json scenes 双向兼容）
 ├── config/                  # 配置与标定结果
 │   ├── targets/             # 靶标定义：circle_aruco.json / chessboard.json
@@ -398,6 +404,7 @@ offline_calib_ros2/
 │   ├── intrinsic.py         # 棋盘格内参标定 API
 │   ├── extrinsic.py         # 抽取 / ROI 确认 / 方法 A 外参标定 / 结果 API
 │   ├── chessboard_ext.py    # 方法 B 棋盘格外参 API：点云点选板面 / 图像角点 / 采集 / 求解 / 采用
+│   ├── ring_ext.py          # 方法 C 高反圆环检测预览 API（实验性）
 │   ├── scene_builder.py     # 点云取色、z-buffer、后染色剔除、辅助几何
 │   ├── scene.py             # 3D 页面与 /api/scene
 │   ├── viz_report.py        # 阶段③静态可视化图片生成与 API
