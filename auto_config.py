@@ -284,6 +284,7 @@ def auto_detect_scene(bag, verbose=False, intrinsics_override=None, roi_override
     # 板面朝 +y 时 sort_pattern_centers 的 lidar 分支会镜像 x 顺序，导致对应错配；
     # 用刚体 RMSE 自动挑正确对应（4 点，24 种排列，开销可忽略）。
     lid, match_rmse = match_centers(lid, cam)
+    meta["match_rmse"] = float(match_rmse)  # 供检测器契约计算置信度
     if verbose:
         print(f"  圆心对应 RMSE={match_rmse * 1000:.2f} mm")
 

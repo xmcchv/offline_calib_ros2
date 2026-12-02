@@ -97,6 +97,29 @@ def run_calibration(bags=None, cfg=None, log_cb=None, save=True, n_boot=300):
     return result
 
 
+def detect_scenes(scenes, target=None, log_cb=None):
+    """用统一检测器契约批量检测场景，返回 [(scene, Detection), ...]。
+
+    scenes: [dict(...), ...]，每项按靶标类型的 scene 约定提供输入。
+    target: 靶标 id 或定义 dict；默认取活动靶标。
+    这是扩展入口：新增靶标只需注册 Detector，本函数与下游无需改动。
+    """
+    import detectors as DET
+
+    log = log_cb or (lambda _m: None)
+    t = target or CFG.active_target_id()
+    out = []
+    for sc in scenes:
+        d = DET.detect_scene(sc, t)
+        if d.ok:
+            log(f"  {sc.get('bag', '?')}: 检测成功 "
+                f"({d.feature_type}, 置信度 {d.confidence:.2f})")
+        else:
+            log(f"  {sc.get('bag', '?')}: 检测失败 - {d.reason}")
+        out.append((sc, d))
+    return out
+
+
 def generate_overlays(result, log_cb=None):
     """为每场景生成重投影叠加图；返回实际生成数量。"""
     from validate import evaluate, draw_overlay

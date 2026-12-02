@@ -104,6 +104,39 @@ def api_config():
     })
 
 
+@bp.route("/api/detectors")
+def api_detectors():
+    """列出已注册检测器（统一检测契约的可观测入口）。"""
+    import detectors as DET
+    types = DET.registered_types()
+    t = CFG.load_target()
+    return jsonify(ok=True, active_type=t.get("type"),
+                   feature_type=t.get("feature_type"), types=types)
+
+
+@bp.route("/api/targets", methods=["GET", "POST"])
+def api_targets():
+    """靶标库：GET 列出全部靶标与当前活动靶标；POST 切换活动靶标。
+
+    切换会清除 settings.json 的 geometry 实测覆盖（那是旧靶标专属），
+    使新靶标的默认几何生效；如需保留实测值可传 reset_geometry=false。
+    """
+    if request.method == "POST":
+        data = request.get_json(force=True) or {}
+        tid = data.get("target_id")
+        if not tid:
+            return jsonify(ok=False, reason="缺少 target_id")
+        try:
+            t = CFG.set_active_target(tid,
+                                      reset_geometry=bool(data.get("reset_geometry", True)))
+        except ValueError as e:
+            return jsonify(ok=False, reason=str(e))
+        return jsonify(ok=True, active=CFG.active_target_id(),
+                       geometry=CFG.geometry_dict(), target=t)
+    return jsonify(ok=True, active=CFG.active_target_id(),
+                   targets=CFG.list_targets(), geometry=CFG.geometry_dict())
+
+
 @bp.route("/api/bag_topics", methods=["POST"])
 def api_bag_topics():
     """只读扫描选中 bag 的话题（不遍历消息、不抽取数据），供人工确认图像/点云话题。

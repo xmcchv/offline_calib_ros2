@@ -1,0 +1,22 @@
+{
+  "id": "circle_aruco",
+  "name": "四圆孔 + ArUco 标定板",
+  "type": "circle_aruco",
+  "feature_type": "circle_center",
+  "n_features": 4,
+  "layout": {
+    "aruco_ids": [1, 2, 4, 3],
+    "corner_order": [[-1, 1], [1, 1], [1, -1], [-1, -1]]
+  },
+  "geometry": {
+    "MARKER_SIZE": 0.16,
+    "DELTA_WIDTH_QR": 0.55,
+    "DELTA_HEIGHT_QR": 0.35,
+    "DELTA_WIDTH_CIRC": 0.5,
+    "DELTA_HEIGHT_CIRC": 0.39,
+    "CIRCLE_RADIUS": 0.12,
+    "BOARD_W": 1.4,
+    "BOARD_H": 1.0
+  },
+  "notes": "圆心局部坐标由 board_geometry() 按几何参数生成；ArUco 只确定板位姿，圆心才是配对特征。"
+}

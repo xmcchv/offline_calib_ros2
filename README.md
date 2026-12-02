@@ -9,13 +9,14 @@
 
 ```
 offline_calib_ros2/
-├── config/     # 配置与标定结果：intrinsics.json / calibration.json / settings.json
+├── config/     # 配置与标定结果：intrinsics.json / calibration.json / settings.json / targets/
 ├── data/       # 数据：rosbag2/ / calib_extract/ / calib_imgs/ / calib_marked/
 ├── output/     # 派生输出：overlay_*.png / viz_report/ / intrinsic_preview/ / debug 图
 ├── web_3d/     # 3D 前端
 ├── gui/        # Flask GUI：路由、场景构建、前端单页与共享状态
+├── detectors/  # 统一检测器契约：每种靶标一个 detect(scene, target, cfg) 实现
 ├── scripts/    # 采集脚本（GUI 阶段⓪调用）+ 真机节点、独立 3D 服务、辅助脚本
-└── *.py        # 标定流水线脚本与 GUI 入口 calib_gui.py
+└── *.py        # 标定流水线脚本与 GUI 入口 calib_gui.py（scene_model.py 为统一场景模型）
 ```
 
 `config/settings.json` 持久化所有可在 GUI 修改的配置：bag 根目录、话题确认的图像/点云话题，
@@ -24,6 +25,15 @@ offline_calib_ros2/
 两者互不覆盖。方法 B 未保存时取其所属内参文件 `intrinsics.json` 的初值，保存后以 `method_b` 为准。
 `calibration.json`（外参）与 `intrinsics.json`（内参）
 也统一放在 `config/`，GUI 校验和真机节点都从这里读取。
+
+**靶标定义**（`config/targets/*.json`）声明每种靶标的类型、特征点布局与默认几何：
+`circle_aruco.json`（四圆孔 + ArUco，圆心配对）与 `chessboard.json`（棋盘格，平面配准）。
+当前靶标由 `settings.json` 的 `target_id` 选择，API：`GET/POST /api/targets`。
+切换靶标会清除 `geometry` 实测覆盖（那是旧靶标专属），改用新靶标默认几何。
+检测层通过 `detectors/` 的统一契约 `detect(scene, target, cfg) → Detection` 分派，
+已注册类型见 `GET /api/detectors`；新增靶标只需注册一个 Detector，无需改流水线。
+场景在内存中用统一的 `Scene` 模型（`scene_model.py`），其输出与 `calibration.json`
+的 scenes 字段逐项兼容，质量诊断、三维视图与叠加图均可直接消费。
 
 ## 开源发布与首次运行
 
@@ -350,8 +360,11 @@ python validate_open3d.py    # ④ Open3D 交互校验（桌面窗口，按 1/2/
 
 ```
 offline_calib_ros2/
-├── config.py                # 统一配置：路径常量、持久化配置加载/保存、板几何
+├── config.py                # 统一配置：路径常量、持久化配置加载/保存、靶标与板几何
+├── detectors/               # 统一检测契约：base.py（协议/注册）+ circle_aruco.py + chessboard.py
+├── scene_model.py           # 统一场景模型 Scene（与 calibration.json scenes 双向兼容）
 ├── config/                  # 配置与标定结果
+│   ├── targets/             # 靶标定义：circle_aruco.json / chessboard.json
 │   ├── intrinsics.json      # 相机内参：棋盘格标定结果（唯一来源）
 │   ├── calibration.json     # 正式外参结果，GUI/校验/真机节点都从这里读
 │   ├── calibration_auto.json# 命令行全自动标定的原始输出（不覆盖 calibration.json）

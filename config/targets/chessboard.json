@@ -1,0 +1,16 @@
+{
+  "id": "chessboard",
+  "name": "棋盘格标定板",
+  "type": "chessboard",
+  "feature_type": "board_plane",
+  "n_features": null,
+  "layout": {
+    "pattern": [7, 4],
+    "orientation": "inner corners"
+  },
+  "geometry": {
+    "PATTERN": [7, 4],
+    "SQUARE_M": 0.08
+  },
+  "notes": "角点确定板在相机系的位姿；雷达侧用点云拟合板面，两者以平面法向+原点配准。"
+}

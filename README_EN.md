@@ -10,13 +10,14 @@ Open3D / 2D validation, RGB-colored point clouds, and a live colorization node.
 
 ```
 offline_calib_ros2/
-├── config/     # configuration and calibration results: intrinsics.json / calibration.json / settings.json
+├── config/     # configuration and calibration results: intrinsics.json / calibration.json / settings.json / targets/
 ├── data/       # data: rosbag2/ / calib_extract/ / calib_imgs/ / calib_marked/
 ├── output/     # derived outputs: overlay_*.png / viz_report/ / intrinsic_preview/ / debug images
 ├── web_3d/     # 3D front end
 ├── gui/        # Flask GUI: routes, scene builder, single-page front end, shared state
+├── detectors/  # unified detector contract: one detect(scene, target, cfg) implementation per target
 ├── scripts/    # acquisition scripts (called by GUI stage 0), live node, helper scripts
-└── *.py        # calibration pipeline modules and GUI entry point calib_gui.py
+└── *.py        # calibration pipeline modules and GUI entry point calib_gui.py (scene_model.py: unified scene)
 ```
 
 `config/settings.json` persists everything editable in the GUI: the bag root directory, the
@@ -26,6 +27,17 @@ uses the top-level `intrinsics` (K/D), `geometry` and `roi_db`; **method B** use
 the other. If method B has never been saved, it starts from `intrinsics.json`; once saved,
 `method_b` takes precedence. `calibration.json` (extrinsics) and `intrinsics.json`
 (intrinsics) also live in `config/`, and are read by GUI validation and the live node.
+
+**Target definitions** (`config/targets/*.json`) declare each target's type, feature layout and
+default geometry: `circle_aruco.json` (four holes + ArUco, circle-center pairing) and
+`chessboard.json` (checkerboard, plane registration). The active target is selected by
+`target_id` in `settings.json`; API: `GET/POST /api/targets`. Switching targets clears the
+`geometry` override (which belongs to the previous target) and uses the new target's defaults.
+Detection goes through the unified contract in `detectors/` —
+`detect(scene, target, cfg) → Detection`; registered types are listed by `GET /api/detectors`.
+Adding a target only requires registering a Detector, with no pipeline changes. Scenes use a
+single in-memory `Scene` model (`scene_model.py`) whose output is field-for-field compatible
+with `calibration.json` scenes, so quality diagnosis, 3D views and overlays all consume it.
 
 ## Open-source release and first run
 
@@ -413,8 +425,11 @@ python validate_open3d.py    # 4: interactive Open3D check (keys 1/2/3 switch in
 
 ```
 offline_calib_ros2/
-├── config.py                # unified configuration: paths, persistence, board geometry
+├── config.py                # unified configuration: paths, persistence, targets and board geometry
+├── detectors/               # unified detection contract: base.py (protocol/registry) + circle_aruco.py + chessboard.py
+├── scene_model.py           # unified Scene model (bidirectionally compatible with calibration.json scenes)
 ├── config/
+│   ├── targets/             # target definitions: circle_aruco.json / chessboard.json
 │   ├── intrinsics.json      # camera intrinsics: stage 1 result (single source)
 │   ├── calibration.json     # official extrinsics, read by GUI / validation / live node
 │   ├── calibration_auto.json# raw CLI automatic calibration output (does not overwrite calibration.json)

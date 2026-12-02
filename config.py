@@ -152,7 +152,68 @@ def set_intrinsics(K, D):
     return K_BAG, D_BAG
 
 
+# ---------- 标定靶标定义（config/targets/*.json） ----------
+# 每个靶标一个 JSON，声明类型、特征点局部坐标布局与几何参数。
+# active target 由 settings.json 的 "target_id" 选择；未配置时用圆孔板。
+TARGETS_DIR = os.path.join(CONFIG_DIR, "targets")
+DEFAULT_TARGET_ID = "circle_aruco"
+
+
+def list_targets():
+    """列出 config/targets/ 下所有靶标定义（按 id 排序）。"""
+    out = []
+    for p in sorted(glob.glob(os.path.join(TARGETS_DIR, "*.json"))):
+        try:
+            with open(p, encoding="utf-8") as f:
+                d = json.load(f)
+            out.append(dict(id=d.get("id") or os.path.splitext(os.path.basename(p))[0],
+                            name=d.get("name", ""), type=d.get("type", ""),
+                            feature_type=d.get("feature_type", ""),
+                            file=os.path.basename(p)))
+        except Exception:
+            continue
+    return out
+
+
+def load_target(target_id=None):
+    """读取靶标定义；target_id 为 None 时取 settings 中的活动靶标（动态读取）。"""
+    tid = target_id or load_settings().get("target_id") or DEFAULT_TARGET_ID
+    path = os.path.join(TARGETS_DIR, f"{tid}.json")
+    if not os.path.exists(path):
+        raise ValueError(f"未知靶标: {tid}（可用: {[t['id'] for t in list_targets()]}）")
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def active_target_id():
+    return load_settings().get("target_id") or DEFAULT_TARGET_ID
+
+
+def set_active_target(target_id, reset_geometry=True):
+    """切换活动靶标（进程内 + 持久化）；返回靶标定义。
+
+    geometry 是用户实测值，专属于原靶标。换靶标时默认清除该覆盖，
+    让新靶标的默认几何生效；reset_geometry=False 可保留实测值。
+    """
+    global ACTIVE_TARGET
+    t = load_target(target_id)  # 不存在则抛错，避免写入无效 id
+    ACTIVE_TARGET = t
+    s = load_settings()
+    s["target_id"] = t["id"]
+    if reset_geometry:
+        s.pop("geometry", None)
+    with open(SETTINGS_JSON, "w", encoding="utf-8") as f:
+        json.dump(s, f, indent=2, ensure_ascii=False)
+    # 应用新靶标几何；手调几何已清除时不残留旧值
+    apply_geometry(target_geometry(t), persist=False)
+    return t
+
+
+ACTIVE_TARGET = load_target()   # 模块加载时的活动靶标（仅作默认，几何仍由常量决定）
+
 # ---------- 标定板几何（人工实测尺寸） ----------
+# 以下常量保持为运行时唯一状态源，下游模块（camera_detect/lidar_detect/...）都读 CFG.*。
+# 靶标 JSON 提供默认几何；settings.json 里人工确认的 geometry 若存在则覆盖默认值。
 MARKER_SIZE = 0.16          # ArUco 边长
 DELTA_WIDTH_QR = 0.55       # 左右 QR 中心距（脚本内部按半距使用）
 DELTA_HEIGHT_QR = 0.35
@@ -206,7 +267,19 @@ def geometry_dict():
     }
 
 
-# 模块加载时应用持久化的几何（优先于上面的默认值）
+def target_geometry(target=None):
+    """从靶标定义提取 geometry_dict() 兼容的全尺寸几何字典。"""
+    t = target or ACTIVE_TARGET
+    g = dict(t.get("geometry") or {})
+    ids = (t.get("layout") or {}).get("aruco_ids")
+    if ids is not None:
+        g["ARUCO_IDS"] = ids
+    return g
+
+
+# 加载顺序：代码默认 < 活动靶标定义 < settings.json 里人工实测的 geometry。
+# 因此当前用户的实测尺寸永远优先，行为与外置靶标前逐点一致。
+apply_geometry(target_geometry(), persist=False)
 _geom = _SETTINGS.get("geometry") or {}
 if _geom:
     apply_geometry(_geom, persist=False)
