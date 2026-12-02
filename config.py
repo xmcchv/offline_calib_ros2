@@ -329,5 +329,46 @@ def set_method_b_config(cfg):
     return load_method_b_config()
 
 
+# ---------- 方法 C（高反圆环强度检测）独立配置 ----------
+# 与方法 A/B 完全分开：settings.json 的 "method_c" 区块保存几何与检测参数。
+# 靶标 JSON（targets/high_reflect_ring.json）只作只读默认模板；
+# 一旦在 GUI 保存过 method_c，就以这里的覆盖值为准，不污染靶标定义文件。
+def load_method_c_config():
+    """返回方法 C 的几何 + 检测参数；缺省值来自靶标定义 JSON。"""
+    try:
+        t = load_target("high_reflect_ring")
+    except Exception:
+        t = {}
+    g = dict(t.get("geometry") or {})
+    det = dict(t.get("detection") or {})
+    # ArUco IDs 在靶标的 layout 里，合并进 geometry 供 GUI 展示/确认
+    ids = (t.get("layout") or {}).get("aruco_ids")
+    if ids and "ARUCO_IDS" not in g:
+        g["ARUCO_IDS"] = ids
+    s = load_settings().get("method_c") or {}
+    g.update(s.get("geometry") or {})
+    det.update(s.get("detection") or {})
+    return dict(geometry=g, detection=det, saved=bool(s))
+
+
+def set_method_c_config(cfg):
+    """保存方法 C 的 geometry / detection 覆盖到 settings.json 的 method_c。"""
+    cur = load_settings().get("method_c") or {}
+    for k in ("geometry", "detection"):
+        if isinstance(cfg.get(k), dict):
+            cur.setdefault(k, {}).update(cfg[k])
+    save_settings({"method_c": cur})
+    return load_method_c_config()
+
+
+def reset_method_c_config():
+    """清除 method_c 覆盖，恢复靶标 JSON 默认值。"""
+    s = load_settings()
+    s.pop("method_c", None)
+    with open(SETTINGS_JSON, "w", encoding="utf-8") as f:
+        json.dump(s, f, indent=2, ensure_ascii=False)
+    return load_method_c_config()
+
+
 # ---------- 雷达强度：这台 Livox 的板面高反阈值（auto_roi 用） ----------
 INTENSITY_TH = 60

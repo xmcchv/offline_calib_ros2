@@ -154,7 +154,7 @@ The GUI top bar is the full pipeline, executed left to right:
 | **3 Validation** | stage 3 | **Quality diagnostics** (3D view of board poses across bags: LiDAR/camera frames, normal-density sphere, error lines) plus interactive 3D (geometry check / RGB point cloud / camera view / frame-synchronized view / adjustable time window), **static image output** (2×2 composite with low-intensity filtered RGB mapping) and reprojection overlays. |
 
 Stage 2 begins with a shared "Data preparation · Select Bag Scene" card to set the bag root,
-confirm topics and extract data. The **Method A / Method B / Method C** tabs then switch between
+confirm topics and extract data. The **extrinsic method** dropdown then switches between
 independent configuration panels (ROI only in A, checkerboard spec only in B, ring detection in C).
 Runtime logs, calibration results and reprojection overlays on the right are shared by all methods.
 Results are saved separately and never overwrite each other:
@@ -189,7 +189,13 @@ Results are saved separately and never overwrite each other:
   (`/api/ring_ext/detect`); no extrinsic solving. The algorithm chain is verified on
   synthetic ring clouds (center recovery error < 1 mm), but intensity thresholds and
   clustering parameters need real high-reflect board data; the current hollow-hole board
-  is not applicable. Target definition: `config/targets/high_reflect_ring.json`.
+  is not applicable. Target definition: `config/targets/high_reflect_ring.json` (read-only
+  default template). The method C panel lets you edit geometry (hole spacing / ring radius /
+  ArUco size / QR spacing / ID order) and all 11 detection parameters; "Save params" writes
+  an override layer to `settings.json: method_c` (leaving the target file untouched and
+  isolated from A/B), "Reset" restores target defaults, and "Detect preview" uses the current
+  form values immediately with no restart. Confirm intensity/clustering values on real
+  high-reflect board data.
 
 - Stage 1 defaults to **7×4 inner corners and 0.08 m squares** (matching
   `scripts/collect_calib_img.py` and `chessboard_calib.py`); change them on the page for a

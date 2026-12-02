@@ -3,6 +3,9 @@
 
 只做雷达侧圆环检测预览，外参求解复用流水线（与圆孔同为 4 点 SVD）。
 结果不写 calibration.json；本模块不提供完整标定，仅验证检测链路。
+
+配置分两层：靶标 JSON 是只读默认模板，GUI 人工确认后的覆盖值存
+settings.json 的 method_c 区块；加载时合并，保存时不污染靶标文件。
 """
 import os
 
@@ -11,17 +14,34 @@ from flask import Blueprint, jsonify, request
 
 import config as CFG
 from detectors.ring_detect import detect_ring_centers
-from .scene_builder import b64
 
 bp = Blueprint("ring_ext", __name__)
 
 
-@bp.route("/api/ring_ext/config")
+def _target():
+    """方法 C 固定使用高反环靶标（与活动靶标无关）。"""
+    return CFG.load_target("high_reflect_ring")
+
+
+@bp.route("/api/ring_ext/config", methods=["GET", "POST"])
 def api_config():
-    t = CFG.load_target("high_reflect_ring")
-    return jsonify(ok=True, target=t,
-                   experimental=bool(t.get("experimental")),
-                   detection=t.get("detection", {}))
+    """GET 返回默认+覆盖合并后的参数；POST 保存人工确认的几何/检测参数。"""
+    t = _target()
+    if request.method == "POST":
+        data = request.get_json(force=True) or {}
+        if data.get("reset"):
+            cfg = CFG.reset_method_c_config()
+        else:
+            cfg = CFG.set_method_c_config({
+                "geometry": data.get("geometry"),
+                "detection": data.get("detection"),
+            })
+        return jsonify(ok=True, saved=cfg["saved"],
+                       geometry=cfg["geometry"], detection=cfg["detection"])
+    cfg = CFG.load_method_c_config()
+    return jsonify(ok=True, target=t, experimental=bool(t.get("experimental")),
+                   saved=cfg["saved"], geometry=cfg["geometry"],
+                   detection=cfg["detection"])
 
 
 @bp.route("/api/ring_ext/detect", methods=["POST"])
@@ -29,13 +49,18 @@ def api_detect():
     """圆环检测预览。
 
     输入：bag（用已抽取点云）或 cloud（base64 ndarray，合成数据用）；
-          roi 可选 6 元组；其余检测参数取靶标定义。
+          roi 可选 6 元组；geometry/detection 可选覆盖（改完即测，不持久化）。
     返回：阈值诊断、候选圆、4 个圆心与矩形误差；不做外参求解。
     """
     data = request.get_json(force=True) or {}
-    t = CFG.load_target("high_reflect_ring")
-    g = t.get("geometry", {})
-    det_cfg = t.get("detection", {})
+    cfg = CFG.load_method_c_config()
+    g = dict(cfg["geometry"])
+    det_cfg = dict(cfg["detection"])
+    # 前端当前表单值临时覆盖（不写盘），实现改完即测
+    if isinstance(data.get("geometry"), dict):
+        g.update(data["geometry"])
+    if isinstance(data.get("detection"), dict):
+        det_cfg.update(data["detection"])
 
     cloud = data.get("cloud")
     if cloud is not None:
