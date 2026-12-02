@@ -30,18 +30,24 @@ def api_config():
     if request.method == "POST":
         data = request.get_json(force=True) or {}
         if data.get("reset"):
-            cfg = CFG.reset_method_c_config()
+            section = data.get("reset")
+            section = section if section in ("geometry", "detection") else None
+            cfg = CFG.reset_method_c_config(section)
         else:
             cfg = CFG.set_method_c_config({
                 "geometry": data.get("geometry"),
                 "detection": data.get("detection"),
             })
         return jsonify(ok=True, saved=cfg["saved"],
+                       geometry_saved=cfg["geometry_saved"],
+                       detection_saved=cfg["detection_saved"],
                        geometry=cfg["geometry"], detection=cfg["detection"])
     cfg = CFG.load_method_c_config()
     return jsonify(ok=True, target=t, experimental=bool(t.get("experimental")),
-                   saved=cfg["saved"], geometry=cfg["geometry"],
-                   detection=cfg["detection"])
+                   saved=cfg["saved"],
+                   geometry_saved=cfg["geometry_saved"],
+                   detection_saved=cfg["detection_saved"],
+                   geometry=cfg["geometry"], detection=cfg["detection"])
 
 
 @bp.route("/api/ring_ext/detect", methods=["POST"])

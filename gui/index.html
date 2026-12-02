@@ -513,12 +513,9 @@
     </div><!-- /calib-panel-b -->
 
     <div id="calib-panel-c" class="hidden">
-    <div class="card" style="border-left:3px solid #b45309">
-      <h2>方法 C · 高反圆环强度检测 <span class="badge" style="background:#b45309">实验性</span></h2>
-      <div class="hint" style="margin-top:0">相机侧与方法 A 相同（ArUco → 圆心），雷达侧改由点云强度提取高反圆环（Otsu + 聚类 + 鲁棒圆拟合）。当前仅提供<b>检测预览</b>，不做外参求解；需高反圆环标定板录制的数据。</div>
-      <div class="selhint" style="margin-top:8px">当前镂空圆孔板数据不适用（孔内无回波、板面无高反环）。下方参数需用真实高反环板数据人工确认；默认值来自靶标定义，保存后写入 settings.json 的 method_c 区块，不修改靶标文件。</div>
-
-      <div class="grid2" style="margin-top:12px">
+    <div class="card">
+      <h2><span class="badge" style="background:#b45309">1</span>标定板规格（高反圆环）</h2>
+      <div class="grid2" style="margin-top:8px">
         <div><label>圆心水平距 (m)</label><input type="number" step="0.001" id="rc_dw" data-ring-g="DELTA_WIDTH_CIRC"></div>
         <div><label>圆心垂直距 (m)</label><input type="number" step="0.001" id="rc_dh" data-ring-g="DELTA_HEIGHT_CIRC"></div>
         <div><label>圆环半径 (m)</label><input type="number" step="0.001" id="rc_r" data-ring-g="CIRCLE_RADIUS"></div>
@@ -527,31 +524,45 @@
         <div><label>QR 垂直距 (m)</label><input type="number" step="0.001" id="rc_qh" data-ring-g="DELTA_HEIGHT_QR"></div>
         <div><label>ArUco IDs（左上/右上/左下/右下）</label><input type="text" id="rc_ids" placeholder="1,2,4,3"></div>
       </div>
-      <details id="ringDetAdv" style="margin-top:10px">
-        <summary style="font-size:12px;cursor:pointer;color:var(--muted)">强度 / 聚类 / 圆拟合参数（高级）</summary>
-        <div class="grid2" style="margin-top:10px">
-          <div><label>Otsu 直方图 bin 数</label><input type="number" id="rc_otsu" data-ring-d="otsu_bins"></div>
-          <div><label>前景低分位 (0~1)</label><input type="number" step="0.01" id="rc_p15" data-ring-d="foreground_low_q"></div>
-          <div><label>相对高位权重 (0~1)</label><input type="number" step="0.01" id="rc_rhw" data-ring-d="relative_high_weight"></div>
-          <div><label>最少强度点数</label><input type="number" id="rc_mini" data-ring-d="min_intensity_points"></div>
-          <div><label>体素边长 (m)</label><input type="number" step="0.005" id="rc_vox" data-ring-d="voxel_leaf"></div>
-          <div><label>聚类容差 (m)</label><input type="number" step="0.005" id="rc_ctol" data-ring-d="cluster_tolerance"></div>
-          <div><label>簇最少点数</label><input type="number" id="rc_cmin" data-ring-d="min_cluster_points"></div>
-          <div><label>Huber delta (m)</label><input type="number" step="0.005" id="rc_hub" data-ring-d="huber_delta"></div>
-          <div><label>IRLS 迭代次数</label><input type="number" id="rc_irls" data-ring-d="irls_iterations"></div>
-          <div><label>半径容差 (m)</label><input type="number" step="0.005" id="rc_rtol" data-ring-d="radius_tolerance"></div>
-          <div><label>拟合残差上限 (m)</label><input type="number" step="0.005" id="rc_fmax" data-ring-d="fit_error_max"></div>
-        </div>
-        <div class="hint" style="margin-top:6px">Otsu + 前景分位 + 相对高位三者取最大作为强度阈值；体素内保留最高强度原始点后做欧氏聚类，每个簇用 Huber IRLS 鲁棒圆拟合，最后按半径容差、残差和圆心距矩形筛选 4 个环。</div>
-      </details>
+      <div class="hint" style="margin:10px 0 0">标定板的物理尺寸，独立保存在 <code>settings.json</code> 的 <code>method_c.geometry</code>；首次打开自动取靶标定义默认值，改动后点「保存规格」才持久化，不修改靶标文件。</div>
+      <div class="btnrow" style="margin-top:8px">
+        <button class="secondary" id="btnRingSpecSave" onclick="saveRingSpec()" style="flex:1">保存规格</button>
+        <button class="secondary" onclick="resetRingSpec()">恢复默认</button>
+      </div>
+      <div id="ringSpecMsg" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
+    </div>
 
-      <div class="btnrow" style="margin-top:12px">
+    <div class="card">
+      <h2><span class="badge" style="background:#b45309">2</span>强度 / 聚类 / 圆拟合参数</h2>
+      <div class="grid2" style="margin-top:8px">
+        <div><label>Otsu 直方图 bin 数</label><input type="number" id="rc_otsu" data-ring-d="otsu_bins"></div>
+        <div><label>前景低分位 (0~1)</label><input type="number" step="0.01" id="rc_p15" data-ring-d="foreground_low_q"></div>
+        <div><label>相对高位权重 (0~1)</label><input type="number" step="0.01" id="rc_rhw" data-ring-d="relative_high_weight"></div>
+        <div><label>最少强度点数</label><input type="number" id="rc_mini" data-ring-d="min_intensity_points"></div>
+        <div><label>体素边长 (m)</label><input type="number" step="0.005" id="rc_vox" data-ring-d="voxel_leaf"></div>
+        <div><label>聚类容差 (m)</label><input type="number" step="0.005" id="rc_ctol" data-ring-d="cluster_tolerance"></div>
+        <div><label>簇最少点数</label><input type="number" id="rc_cmin" data-ring-d="min_cluster_points"></div>
+        <div><label>Huber delta (m)</label><input type="number" step="0.005" id="rc_hub" data-ring-d="huber_delta"></div>
+        <div><label>IRLS 迭代次数</label><input type="number" id="rc_irls" data-ring-d="irls_iterations"></div>
+        <div><label>半径容差 (m)</label><input type="number" step="0.005" id="rc_rtol" data-ring-d="radius_tolerance"></div>
+        <div><label>拟合残差上限 (m)</label><input type="number" step="0.005" id="rc_fmax" data-ring-d="fit_error_max"></div>
+      </div>
+      <div class="hint" style="margin-top:6px">Otsu + 前景分位 + 相对高位三者取最大作为强度阈值；体素内保留最高强度原始点后做欧氏聚类，每个簇用 Huber IRLS 鲁棒圆拟合，最后按半径容差、残差和圆心距矩形筛选 4 个环。独立保存在 <code>settings.json</code> 的 <code>method_c.detection</code>。</div>
+      <div class="btnrow" style="margin-top:8px">
+        <button class="secondary" id="btnRingDetSave" onclick="saveRingDet()" style="flex:1">保存检测参数</button>
+        <button class="secondary" onclick="resetRingDet()">恢复默认</button>
+      </div>
+      <div id="ringDetMsg" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
+    </div>
+
+    <div class="card" style="border-left:3px solid #b45309">
+      <h2>方法 C · 高反圆环检测预览 <span class="badge" style="background:#b45309">实验性</span></h2>
+      <div class="hint" style="margin-top:0">相机侧与方法 A 相同（ArUco → 圆心），雷达侧改由点云强度提取高反圆环（Otsu + 聚类 + 鲁棒圆拟合）。当前仅提供<b>检测预览</b>，不做外参求解；需高反圆环标定板录制的数据。</div>
+      <div class="selhint" style="margin-top:8px">当前镂空圆孔板数据不适用（孔内无回波、板面无高反环）。上方参数需用真实高反环板数据人工确认。</div>
+      <div class="btnrow" style="margin-top:8px">
         <button class="secondary" id="btnRingCfg" onclick="loadRingCfg()">重新加载配置</button>
-        <button class="secondary" id="btnRingSave" onclick="saveRingCfg()">保存参数</button>
-        <button class="secondary" id="btnRingReset" onclick="resetRingCfg()">恢复默认</button>
         <button id="btnRingDetect" onclick="ringDetect()">检测预览（改完即测）</button>
       </div>
-      <div id="ringCfgMsg" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
       <div id="ringResult" style="margin-top:8px"></div>
     </div>
     </div><!-- /calib-panel-c -->
@@ -1512,14 +1523,20 @@ function switchCalibMethod(m){
 }
 
 // ---------------- 方法 C：高反圆环检测预览（实验性） ----------------
-function ringFormValues(){
-  const geometry={}, detection={};
+// 规格与检测参数分卡独立保存：只提交当前卡片的数据，另一块不受影响。
+function ringGeoValues(){
+  const geometry={};
   document.querySelectorAll('[data-ring-g]').forEach(x=>{const v=Number(x.value);if(isFinite(v))geometry[x.dataset.ringG]=v;});
-  document.querySelectorAll('[data-ring-d]').forEach(x=>{const v=Number(x.value);if(isFinite(v))detection[x.dataset.ringD]=v;});
   const ids=$('rc_ids').value.split(',').map(x=>Number(x.trim())).filter(x=>isFinite(x));
   if(ids.length===4) geometry.ARUCO_IDS=ids;
-  return {geometry,detection};
+  return geometry;
 }
+function ringDetValues(){
+  const detection={};
+  document.querySelectorAll('[data-ring-d]').forEach(x=>{const v=Number(x.value);if(isFinite(v))detection[x.dataset.ringD]=v;});
+  return detection;
+}
+function ringFormValues(){ return {geometry:ringGeoValues(), detection:ringDetValues()}; }
 function fillRingForm(cfg){
   const g=cfg.geometry||{}, d=cfg.detection||{};
   document.querySelectorAll('[data-ring-g]').forEach(x=>{const v=g[x.dataset.ringG];if(v!=null)x.value=v;});
@@ -1530,33 +1547,44 @@ async function loadRingCfg(){
   try{
     const r=await fetchJsonChecked('/api/ring_ext/config');
     fillRingForm(r);
-    $('ringCfgMsg').innerHTML='<span style="color:#b45309">实验性</span> · 靶标 '+escHtml((r.target||{}).name||'高反圆环')+
-      ' · '+(r.saved?'<span style="color:#b45309">已保存人工确认参数</span>':'使用靶标默认值')+
-      ' · 圆心距 '+((r.geometry||{}).DELTA_WIDTH_CIRC)+'×'+((r.geometry||{}).DELTA_HEIGHT_CIRC)+'m'+
-      ' · 环半径 '+((r.geometry||{}).CIRCLE_RADIUS)+'m';
-  }catch(e){ $('ringCfgMsg').innerHTML='<span class="er">'+escHtml(e.message)+'</span>'; }
+    const g=r.geometry||{};
+    $('ringSpecMsg').innerHTML='<span style="color:#b45309">实验性</span> · 靶标 '+escHtml((r.target||{}).name||'高反圆环')+
+      ' · '+(r.geometry_saved?'<span style="color:#b45309">已保存人工确认规格</span>':'使用靶标默认规格')+
+      ' · 圆心距 '+(g.DELTA_WIDTH_CIRC)+'×'+(g.DELTA_HEIGHT_CIRC)+'m'+
+      ' · 环半径 '+(g.CIRCLE_RADIUS)+'m';
+    $('ringDetMsg').innerHTML=r.detection_saved
+      ?'<span style="color:#b45309">已保存人工确认检测参数</span>'
+      :'<span style="color:var(--muted)">使用靶标默认检测参数（尚未单独保存）</span>';
+  }catch(e){
+    $('ringSpecMsg').innerHTML='<span class="er">'+escHtml(e.message)+'</span>';
+    $('ringDetMsg').innerHTML='<span class="er">'+escHtml(e.message)+'</span>';
+  }
 }
-async function saveRingCfg(){
-  const v=ringFormValues();
-  try{
-    const r=await fetchJsonChecked('/api/ring_ext/config',{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(v)
-    });
-    $('ringCfgMsg').innerHTML='<span style="color:var(--ok)">✓ 参数已保存到 settings.json 的 method_c 区块</span>';
-    await loadRingCfg();
-  }catch(e){ $('ringCfgMsg').innerHTML='<span class="er">保存失败: '+escHtml(e.message)+'</span>'; }
-}
-async function resetRingCfg(){
+async function saveRingPart(part, values, msgId, label){
   try{
     await fetchJsonChecked('/api/ring_ext/config',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({reset:true})
+      body:JSON.stringify({[part]:values()})
     });
     await loadRingCfg();
-    $('ringCfgMsg').insertAdjacentHTML('beforeend',' <span style="color:var(--ok)">· 已恢复靶标默认值</span>');
-  }catch(e){ $('ringCfgMsg').innerHTML='<span class="er">恢复失败: '+escHtml(e.message)+'</span>'; }
+    $(msgId).insertAdjacentHTML('beforeend',' <span style="color:var(--ok)">· ✓ '+label+'已保存</span>');
+  }catch(e){ $(msgId).innerHTML='<span class="er">保存失败: '+escHtml(e.message)+'</span>'; }
 }
+async function resetRingPart(part, msgId, label){
+  if(!confirm('恢复「'+label+'」为靶标默认值？将清除已保存的 method_c.'+part+'，另一块配置不受影响。'))return;
+  try{
+    await fetchJsonChecked('/api/ring_ext/config',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({reset:part})
+    });
+    await loadRingCfg();
+    $(msgId).insertAdjacentHTML('beforeend',' <span style="color:var(--ok)">· 已恢复默认</span>');
+  }catch(e){ $(msgId).innerHTML='<span class="er">恢复失败: '+escHtml(e.message)+'</span>'; }
+}
+function saveRingSpec(){ return saveRingPart('geometry', ringGeoValues, 'ringSpecMsg', '标定板规格'); }
+function saveRingDet(){ return saveRingPart('detection', ringDetValues, 'ringDetMsg', '检测参数'); }
+function resetRingSpec(){ return resetRingPart('geometry', 'ringSpecMsg', '标定板规格'); }
+function resetRingDet(){ return resetRingPart('detection', 'ringDetMsg', '检测参数'); }
 
 async function ringDetect(){
   const bags=[...selected];

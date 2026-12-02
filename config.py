@@ -348,11 +348,16 @@ def load_method_c_config():
     s = load_settings().get("method_c") or {}
     g.update(s.get("geometry") or {})
     det.update(s.get("detection") or {})
-    return dict(geometry=g, detection=det, saved=bool(s))
+    return dict(geometry=g, detection=det, saved=bool(s),
+                geometry_saved=bool(s.get("geometry")),
+                detection_saved=bool(s.get("detection")))
 
 
 def set_method_c_config(cfg):
-    """保存方法 C 的 geometry / detection 覆盖到 settings.json 的 method_c。"""
+    """保存方法 C 的 geometry / detection 覆盖到 settings.json 的 method_c。
+
+    两块可单独提交：只传 geometry 时不会改动 detection，反之亦然。
+    """
     cur = load_settings().get("method_c") or {}
     for k in ("geometry", "detection"):
         if isinstance(cfg.get(k), dict):
@@ -361,10 +366,22 @@ def set_method_c_config(cfg):
     return load_method_c_config()
 
 
-def reset_method_c_config():
-    """清除 method_c 覆盖，恢复靶标 JSON 默认值。"""
+def reset_method_c_config(section=None):
+    """恢复靶标 JSON 默认值。
+
+    section=None 清除整块 method_c；section 为 "geometry"/"detection"
+    时只清除对应子块，另一块的人工确认值保持不变（供 GUI 分卡恢复默认）。
+    """
     s = load_settings()
-    s.pop("method_c", None)
+    if section in ("geometry", "detection"):
+        cur = s.get("method_c") or {}
+        cur.pop(section, None)
+        if cur:
+            s["method_c"] = cur
+        else:
+            s.pop("method_c", None)
+    else:
+        s.pop("method_c", None)
     with open(SETTINGS_JSON, "w", encoding="utf-8") as f:
         json.dump(s, f, indent=2, ensure_ascii=False)
     return load_method_c_config()

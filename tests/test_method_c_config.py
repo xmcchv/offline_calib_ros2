@@ -43,6 +43,26 @@ def test_save_and_reset(isolated_settings):
     assert c["geometry"]["CIRCLE_RADIUS"] == pytest.approx(0.12)
 
 
+def test_sections_save_and_reset_independently(isolated_settings):
+    """规格与检测参数分块保存/恢复，互不影响。"""
+    CFG.set_method_c_config({"detection": {"voxel_leaf": 0.02}})
+    CFG.set_method_c_config({"geometry": {"CIRCLE_RADIUS": 0.13}})  # 只提交规格
+    c = CFG.load_method_c_config()
+    assert c["geometry_saved"] is True and c["detection_saved"] is True
+    assert c["geometry"]["CIRCLE_RADIUS"] == pytest.approx(0.13)
+    assert c["detection"]["voxel_leaf"] == pytest.approx(0.02)
+
+    c = CFG.reset_method_c_config("geometry")  # 只恢复规格
+    assert c["geometry_saved"] is False
+    assert c["detection_saved"] is True
+    assert c["geometry"]["CIRCLE_RADIUS"] == pytest.approx(0.12)
+    assert c["detection"]["voxel_leaf"] == pytest.approx(0.02)
+
+    c = CFG.reset_method_c_config("detection")  # 只恢复检测参数
+    assert c["saved"] is False
+    assert c["detection"]["voxel_leaf"] == pytest.approx(0.05)
+
+
 def test_independent_from_method_a_b(isolated_settings):
     """method_c 覆盖不影响 method_a 的 geometry 与 method_b。"""
     CFG.set_method_c_config({"geometry": {"CIRCLE_RADIUS": 0.2}})
@@ -68,6 +88,23 @@ def test_api_config_roundtrip(isolated_settings):
     assert d["detection"]["min_cluster_points"] == 15
     d = c.post("/api/ring_ext/config", json={"reset": True}).get_json()
     assert d["saved"] is False
+
+
+def test_api_section_reset(isolated_settings):
+    """API 分块 reset：reset 传字符串时只清对应子块。"""
+    from calib_gui import app
+    c = app.test_client()
+    c.post("/api/ring_ext/config", json={
+        "geometry": {"CIRCLE_RADIUS": 0.13},
+        "detection": {"voxel_leaf": 0.02},
+    })
+    d = c.get("/api/ring_ext/config").get_json()
+    assert d["geometry_saved"] is True and d["detection_saved"] is True
+
+    d = c.post("/api/ring_ext/config", json={"reset": "geometry"}).get_json()
+    assert d["geometry_saved"] is False and d["detection_saved"] is True
+    assert d["geometry"]["CIRCLE_RADIUS"] == pytest.approx(0.12)
+    assert d["detection"]["voxel_leaf"] == pytest.approx(0.02)
 
 
 def test_api_detect_with_form_overrides(isolated_settings):

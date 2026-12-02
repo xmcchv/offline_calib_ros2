@@ -190,11 +190,14 @@ Results are saved separately and never overwrite each other:
   synthetic ring clouds (center recovery error < 1 mm), but intensity thresholds and
   clustering parameters need real high-reflect board data; the current hollow-hole board
   is not applicable. Target definition: `config/targets/high_reflect_ring.json` (read-only
-  default template). The method C panel lets you edit geometry (hole spacing / ring radius /
-  ArUco size / QR spacing / ID order) and all 11 detection parameters; "Save params" writes
-  an override layer to `settings.json: method_c` (leaving the target file untouched and
-  isolated from A/B), "Reset" restores target defaults, and "Detect preview" uses the current
-  form values immediately with no restart. Confirm intensity/clustering values on real
+  default template). The method C panel is split into three independent cards: "Board specs"
+  (hole spacing / ring radius / ArUco size / QR spacing / ID order), "Intensity / clustering /
+  circle-fit parameters" (all 11), and "Detection preview". Specs and detection parameters
+  each have their own Save and Reset buttons, writing separately to
+  `settings.json: method_c.geometry` and `method_c.detection` (an override layer that leaves
+  the target file untouched and stays isolated from A/B). Resetting one card clears only its
+  own sub-block, leaving the other card's confirmed values intact. "Detect preview" uses the
+  current form values immediately with no restart. Confirm intensity/clustering values on real
   high-reflect board data.
 
 - Stage 1 defaults to **7×4 inner corners and 0.08 m squares** (matching
