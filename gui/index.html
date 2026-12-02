@@ -45,13 +45,11 @@
   .tabs{display:flex;gap:4px;border-bottom:2px solid var(--line);margin-bottom:12px}
   .tab{padding:7px 14px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;color:var(--muted)}
   .tab.active{color:var(--accent);border-color:var(--accent);font-weight:600}
-  /* ---- 阶段②：两种外参方法选项卡 ---- */
-  .methodtabs{display:flex;gap:6px;margin:0 0 14px;background:#e5e7eb;padding:4px;border-radius:9px;position:sticky;top:0;z-index:10}
-  .methodtabs .mtab{flex:1;text-align:center;padding:9px 6px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:600;color:#4b5563;white-space:nowrap;transition:.15s}
-  .methodtabs .mtab:hover{background:#fff}
-  .methodtabs .mtab.active{background:#fff;color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.10)}
-  .methodtabs .mtab[data-m="b"].active{color:#0369a1}
-  .methodtabs .mtab[data-m="c"].active{color:#b45309}
+  /* ---- 阶段②：外参方法下拉选择 ---- */
+  .methodtabs{display:flex;align-items:center;gap:10px;margin:0 0 14px;background:#e5e7eb;padding:8px 12px;border-radius:9px;position:sticky;top:0;z-index:10}
+  .methodtabs .mlabel{font-size:12.5px;font-weight:600;color:#4b5563;white-space:nowrap}
+  .methodtabs select{flex:1;min-width:0;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;background:#fff;font-size:13px;font-weight:600;color:var(--accent);cursor:pointer;outline:none}
+  .methodtabs select:focus{border-color:var(--accent)}
   table{width:100%;border-collapse:collapse;font-size:12px}
   th,td{border:1px solid var(--line);padding:6px 8px;text-align:left}
   th{background:#f3f4f6;font-weight:600}
@@ -366,9 +364,12 @@
   <!-- 左侧：配置 -->
   <div>
     <div class="methodtabs">
-      <div class="mtab active" data-m="a" onclick="switchCalibMethod('a')">方法 A · 圆孔自动标定</div>
-      <div class="mtab" data-m="b" onclick="switchCalibMethod('b')">方法 B · 棋盘格平面标定</div>
-      <div class="mtab" data-m="c" onclick="switchCalibMethod('c')">方法 C · 高反圆环（实验）</div>
+      <span class="mlabel">外参标定方法</span>
+      <select id="calibMethodSelect" onchange="switchCalibMethod(this.value)" aria-label="选择外参标定方法">
+        <option value="a">方法 A · 圆孔自动标定</option>
+        <option value="b">方法 B · 棋盘格平面标定</option>
+        <option value="c">方法 C · 高反圆环（实验）</option>
+      </select>
     </div>
 
     <div class="card">
@@ -1470,7 +1471,8 @@ window.addEventListener('resize',fitWrapColumns);
 let CALIB_METHOD='a';
 function switchCalibMethod(m){
   CALIB_METHOD=m;
-  document.querySelectorAll('.methodtabs .mtab').forEach(x=>x.classList.toggle('active',x.dataset.m===m));
+  const sel=$('calibMethodSelect');
+  if(sel) sel.value=m;
   $('calib-panel-a').classList.toggle('hidden',m!=='a');
   $('calib-panel-b').classList.toggle('hidden',m!=='b');
   $('calib-panel-c').classList.toggle('hidden',m!=='c');
@@ -1666,7 +1668,7 @@ async function applyIntrinsic(){
   if(st>=0&&st<=3) switchStage(st);
   else if(q.get('tab')==='view3d') switchStage(3);
   const cm=q.get('method');
-  if(cm==='a'||cm==='b') switchCalibMethod(cm);
+  if(cm==='a'||cm==='b'||cm==='c') switchCalibMethod(cm);
 })();
 </script>
 </body>
