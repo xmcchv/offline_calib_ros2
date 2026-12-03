@@ -5,18 +5,30 @@
 本机无 ROS2 GUI 环境时，用纯 Python 读取 ROS2 rosbag2（db3），实现棋盘格相机内参标定、
 圆孔检测 + SVD 外参求解、Open3D / 2D 校验、RGB 彩色点云可视化，以及真机彩色点云节点。
 
+GUI 顶部「流水线」下拉栏切换两套**相互独立**的功能，默认显示「相机-雷达标定」：
+
+- **相机-雷达标定**：完整的四阶段流水线（数据采集 → 内参 → 外参 → 可视化检验），
+  用 rosbag2 图像 + 点云求 `T_cam_lidar`（方法 A/B/C）。
+- **手眼标定（实验）**：独立的四阶段流水线（话题配置/采集 → bag 抽取 → AX=XB 求解 → 结果检验），
+  从真实 rosbag 抽取相机图像与机器人末端位姿，相机侧 solvePnP 检测靶标后求
+  `T_gripper_cam`（eye-in-hand）或 `T_base_cam`（eye-to-hand）。话题配置独立存放，
+  当前话题为占位符，需按实际 bag 填写。
+
 ## 目录结构
 
 ```
 offline_calib_ros2/
-├── config/     # 配置与标定结果：intrinsics.json / calibration.json / settings.json / targets/
-├── data/       # 数据：rosbag2/ / calib_extract/ / calib_imgs/ / calib_marked/
+├── config/     # 配置与结果：intrinsics.json / calibration.json / settings.json / hand_eye.json / targets/
+├── data/       # 数据：rosbag2/ / calib_extract/ / calib_imgs/ / calib_marked/ / hand_eye/
 ├── output/     # 派生输出：overlay_*.png / viz_report/ / intrinsic_preview/ / debug 图
 ├── web_3d/     # 3D 前端
 ├── gui/        # Flask GUI：路由、场景构建、前端单页与共享状态
 ├── detectors/  # 统一检测器契约：每种靶标一个 detect(scene, target, cfg) 实现
 ├── scripts/    # 采集脚本（GUI 阶段⓪调用）+ 真机节点、独立 3D 服务、辅助脚本
-└── *.py        # 标定流水线脚本与 GUI 入口 calib_gui.py（scene_model.py 为统一场景模型）
+├── hand_eye.py            # AX=XB 求解器（Park-Martin 旋转 + 平移最小二乘 + SE(3) 精修）
+├── hand_eye_extract.py    # 手眼 bag 抽取：图像 + 末端位姿 + 帧配对
+├── hand_eye_pipeline.py   # 手眼流水线：相机侧检测 → 求解 → 独立结果文件
+└── *.py                   # 标定流水线脚本与 GUI 入口 calib_gui.py（scene_model.py 为统一场景模型）
 ```
 
 `config/settings.json` 持久化所有可在 GUI 修改的配置：bag 根目录、话题确认的图像/点云话题，
@@ -160,6 +172,37 @@ GUI 顶部是完整的标定流水线，按步骤从左到右执行：
   `settings.json: method_c.geometry` 与 `method_c.detection`（独立覆盖层，不改靶标文件、与方法 A/B 隔离）；
   恢复某张卡只清对应子块，不影响另一张卡的人工确认值。「检测预览」按当前表单值即时检测，
   不必重启服务。强度阈值/聚类参数需用真实高反环板数据人工确认。
+
+### 手眼标定（真实 bag 驱动的独立流水线）
+
+顶部流水线切换到「手眼标定（实验）」进入四阶段页面，与相机-雷达流水线并列且完全隔离：
+
+- **⓪ 话题配置 / 采集**：`config/hand_eye.example.json` 是只读模板，`config/hand_eye.json`
+  是人工确认的覆盖层；图像话题、位姿话题、pose_type（`tf` / `pose`）、基座/末端 frame、
+  camera_info 话题均在此配置。默认话题为 `/PLACEHOLDER/...` 占位符，GUI 会明确提示替换，
+  不会被静默兜底。支持在线发现 ROS2 话题、检查 bag 内话题并一键填入候选、`ros2 bag record`
+  后台录制（sqlite3，兼容离线抽取）。
+- **① 抽取与检测**：`hand_eye_extract.py` 用 rosbags 读真实 bag，以 bag 接收时间把图像帧与
+  末端位姿帧配对（容差可配），输出 `data/hand_eye/<bag>_hand_eye.npz` 和逐帧 PNG；
+  相机侧复用带畸变内参做棋盘格 / ArUco solvePnP，得到 `T_cam_target`。
+- **② AX=XB 求解**：eye-in-hand 求 `T_gripper_cam`，eye-to-hand 求 `T_base_cam`。
+  Park-Martin 四元数线性解（旋转）→ 线性最小二乘（平移）→ scipy SE(3) 非线性精修；
+  旋转轴近似共线时给出不可观测警告，可按最小运动量剔除静止帧。
+- **③ 结果检验**：展示 X 矩阵、相对运动对数、重投影误差中位、旋转/平移残差与退化诊断，
+  结果单独写入 `config/hand_eye_result.json`，不写 `calibration.json`。
+
+验证入口：无机械臂数据时可在阶段②展开「合成演示 / 手动位姿」，用已知真值检查求解链路；
+合成/手动求解只做数学验证，不写结果文件。合成数据无噪声两种形态误差为 0，0.5mm 噪声下
+旋转误差 <0.1°、平移 <0.4mm（`tests/test_hand_eye.py` / `test_hand_eye_bag.py`）。
+
+`joint_states` + 正运动学（URDF/FK）尚未接入：如需从关节角反算末端位姿，请先在机器人侧发布
+末端 TF 或 PoseStamped，再配置 `pose_type=tf` / `pose`。真实精度需用机械臂数据确认。
+
+**API**：`GET/POST /api/hand_eye/config`、`POST /api/hand_eye/topics`、
+`GET /api/hand_eye/bags`、`POST /api/hand_eye/bag_topics`、
+`POST /api/hand_eye/record` + `/record/status` + `/record/stop`、
+`POST /api/hand_eye/extract`、`POST /api/hand_eye/solve_bag`、`GET /api/hand_eye/result`；
+另有 `POST /api/hand_eye/demo`、`/api/hand_eye/solve` 用于无数据验证。
 
 - 第①步棋盘格默认 **7×4 内角点、方格 0.08m**（与 `scripts/collect_calib_img.py`、
   `chessboard_calib.py` 的默认值一致），可在页面按实物修改；标定为标准张氏方法

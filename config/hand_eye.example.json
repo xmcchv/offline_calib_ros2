@@ -1,0 +1,15 @@
+{
+  "_comment": "手眼标定话题配置模板。所有 /PLACEHOLDER/... 话题名均为占位符，请按实际 bag 中的话题修改；复制本文件为 config/hand_eye.json 后由 GUI 或手工编辑，example 本身只读。",
+  "image_topic": "/PLACEHOLDER/camera/image_raw",
+  "pose_topic": "/PLACEHOLDER/tf",
+  "pose_type": "tf",
+  "base_frame": "base_link",
+  "tool_frame": "tool0",
+  "camera_info_topic": "/PLACEHOLDER/camera/camera_info",
+  "target_type": "chessboard",
+  "pattern": [7, 4],
+  "square_m": 0.08,
+  "pair_tol_ns": 200000000,
+  "min_motion": 0.0,
+  "out_dir": "data/hand_eye"
+}

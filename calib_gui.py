@@ -24,7 +24,8 @@ import webbrowser
 
 from flask import Flask
 
-from gui import acquire, basic, chessboard_ext, extrinsic, intrinsic, ring_ext, scene, viz_report
+from gui import (acquire, basic, chessboard_ext, extrinsic, hand_eye_ext,
+                 intrinsic, ring_ext, scene, viz_report)
 
 app = Flask(__name__)
 PORT = 5089
@@ -37,6 +38,7 @@ app.register_blueprint(scene.bp)
 app.register_blueprint(viz_report.bp)
 app.register_blueprint(chessboard_ext.bp)
 app.register_blueprint(ring_ext.bp)
+app.register_blueprint(hand_eye_ext.bp)
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 

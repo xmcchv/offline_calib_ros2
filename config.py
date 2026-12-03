@@ -21,7 +21,9 @@ IMG_DIR = os.path.join(DATA_ROOT, "calib_imgs")            # 棋盘格原图
 MARKED_DIR = os.path.join(DATA_ROOT, "calib_marked")       # 标注后的棋盘格图
 OUT_DIR = os.path.join(ROOT, "output")                     # 派生输出（叠加图等）
 BAG_ROOT_DEFAULT = os.path.join(DATA_ROOT, "rosbag2")      # rosbag2 父目录
-for _d in (CONFIG_DIR, DATA_ROOT, DATA_DIR, IMG_DIR, MARKED_DIR, OUT_DIR):
+HAND_EYE_DATA_DIR = os.path.join(DATA_ROOT, "hand_eye")     # 手眼抽取数据（与相机-雷达隔离）
+for _d in (CONFIG_DIR, DATA_ROOT, DATA_DIR, IMG_DIR, MARKED_DIR, OUT_DIR,
+           HAND_EYE_DATA_DIR):
     os.makedirs(_d, exist_ok=True)
 
 # ---------- 持久化配置 ----------
@@ -102,6 +104,34 @@ def set_topics(img_topic=None, pc_topic=None):
         PC_TOPIC = str(pc_topic).strip()
     save_settings({"img_topic": IMG_TOPIC, "pc_topic": PC_TOPIC})
     return IMG_TOPIC, PC_TOPIC
+
+# ---------- 手眼标定独立配置（与 settings.json 的相机-雷达话题完全隔离） ----------
+# example 是只读模板，hand_eye.json 是人工确认后的覆盖层；话题名允许为占位符。
+HAND_EYE_EXAMPLE_JSON = os.path.join(CONFIG_DIR, "hand_eye.example.json")
+HAND_EYE_CONFIG_JSON = os.path.join(CONFIG_DIR, "hand_eye.json")
+
+
+def load_hand_eye_config():
+    """读取手眼配置：example 模板 + hand_eye.json 覆盖层。"""
+    d = {}
+    try:
+        with open(HAND_EYE_EXAMPLE_JSON, encoding="utf-8") as f:
+            d = json.load(f)
+    except Exception:
+        pass
+    try:
+        with open(HAND_EYE_CONFIG_JSON, encoding="utf-8") as f:
+            d.update(json.load(f))
+    except Exception:
+        pass
+    return d
+
+
+def save_hand_eye_config(cfg):
+    """保存人工确认的手眼话题与靶标配置到 config/hand_eye.json。"""
+    with open(HAND_EYE_CONFIG_JSON, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2, ensure_ascii=False)
+    return load_hand_eye_config()
 
 # ---------- 相机内参：唯一来源是 config/intrinsics.json（第①步棋盘格标定结果） ----------
 def load_intrinsics():

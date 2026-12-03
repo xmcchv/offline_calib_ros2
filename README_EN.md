@@ -6,18 +6,33 @@ A pure-Python toolkit that reads ROS 2 rosbag2 (`.db3`) files without a ROS GUI.
 checkerboard camera intrinsic calibration, circle-hole detection with SVD extrinsic solving,
 Open3D / 2D validation, RGB-colored point clouds, and a live colorization node.
 
+The "Pipeline" dropdown in the GUI header switches between two **independent** features;
+the camera–LiDAR pipeline is shown by default:
+
+- **Camera–LiDAR calibration**: a complete four-stage pipeline (acquisition → intrinsics →
+  extrinsics → visualization) that solves `T_cam_lidar` from bag images and point clouds
+  (methods A/B/C).
+- **Hand–eye calibration (experimental)**: a separate four-stage pipeline (topic setup /
+  recording → bag extraction → AX=XB solving → result inspection) that reads real rosbag2
+  images and end-effector poses, detects the target with camera-side solvePnP, and solves
+  `T_gripper_cam` (eye-in-hand) or `T_base_cam` (eye-to-hand). Topics are configured
+  separately and are placeholders by default; fill in the topics used by your bag.
+
 ## Directory layout
 
 ```
 offline_calib_ros2/
-├── config/     # configuration and calibration results: intrinsics.json / calibration.json / settings.json / targets/
-├── data/       # data: rosbag2/ / calib_extract/ / calib_imgs/ / calib_marked/
+├── config/     # config and results: intrinsics.json / calibration.json / settings.json / hand_eye.json / targets/
+├── data/       # data: rosbag2/ / calib_extract/ / calib_imgs/ / calib_marked/ / hand_eye/
 ├── output/     # derived outputs: overlay_*.png / viz_report/ / intrinsic_preview/ / debug images
 ├── web_3d/     # 3D front end
 ├── gui/        # Flask GUI: routes, scene builder, single-page front end, shared state
 ├── detectors/  # unified detector contract: one detect(scene, target, cfg) implementation per target
 ├── scripts/    # acquisition scripts (called by GUI stage 0), live node, helper scripts
-└── *.py        # calibration pipeline modules and GUI entry point calib_gui.py (scene_model.py: unified scene)
+├── hand_eye.py           # AX=XB solver (Park–Martin rotation + translation LS + SE(3) refine)
+├── hand_eye_extract.py   # hand–eye bag extraction: images + end-effector poses + frame pairing
+├── hand_eye_pipeline.py  # hand–eye pipeline: camera detection → solve → separate result file
+└── *.py                  # calibration modules and GUI entry point calib_gui.py (scene_model.py: unified scene)
 ```
 
 `config/settings.json` persists everything editable in the GUI: the bag root directory, the
@@ -199,6 +214,45 @@ Results are saved separately and never overwrite each other:
   own sub-block, leaving the other card's confirmed values intact. "Detect preview" uses the
   current form values immediately with no restart. Confirm intensity/clustering values on real
   high-reflect board data.
+
+### Hand–eye calibration (real-bag pipeline)
+
+Switch to "Hand–eye calibration (experimental)" from the top pipeline dropdown. This is a
+four-stage page, parallel to and fully isolated from the camera–LiDAR pipeline:
+
+- **⓪ Topic setup / recording**: `config/hand_eye.example.json` is a read-only template;
+  `config/hand_eye.json` is the human-confirmed override. Image topic, pose topic,
+  `pose_type` (`tf` / `pose`), base/tool frames and camera_info topic live here. Defaults are
+  `/PLACEHOLDER/...` placeholders and are never silently substituted. The GUI discovers ROS2
+  topics, inspects bag topics with one-click candidate fill, and records with
+  `ros2 bag record` (sqlite3) in the background.
+- **① Extraction & detection**: `hand_eye_extract.py` reads real bags with rosbags and pairs
+  image frames with end-effector poses by bag receive time (configurable tolerance), writing
+  `data/hand_eye/<bag>_hand_eye.npz` plus per-frame PNGs. Camera-side chessboard / ArUco
+  solvePnP with the same distorted intrinsics produces `T_cam_target`.
+- **② AX=XB solving**: eye-in-hand solves `T_gripper_cam`, eye-to-hand solves `T_base_cam`.
+  Park–Martin quaternion linear solution (rotation) → linear least squares (translation) →
+  scipy SE(3) nonlinear refinement. Warns on nearly collinear rotation axes; static frames
+  can be filtered by a minimum-motion threshold.
+- **③ Result inspection**: X matrix, number of relative-motion pairs, median reprojection
+  error, rotation/translation residuals and degeneracy diagnostics. Results are written to
+  `config/hand_eye_result.json` only — never to `calibration.json`.
+
+Without robot data, stage ② offers a collapsible "synthetic demo / manual poses" section:
+synthetic poses with known ground truth verify the math chain; these runs do not write a
+result file. Synthetic data recovers X exactly without noise; with 0.5 mm noise, rotation
+error < 0.1° and translation error < 0.4 mm (`tests/test_hand_eye.py`,
+`tests/test_hand_eye_bag.py`).
+
+`joint_states` plus forward kinematics (URDF/FK) is not integrated: publish an end-effector
+TF or PoseStamped on the robot side, then set `pose_type=tf` / `pose`. Real accuracy must be
+confirmed with robot data.
+
+**API**: `GET/POST /api/hand_eye/config`, `POST /api/hand_eye/topics`,
+`GET /api/hand_eye/bags`, `POST /api/hand_eye/bag_topics`,
+`POST /api/hand_eye/record` + `/record/status` + `/record/stop`,
+`POST /api/hand_eye/extract`, `POST /api/hand_eye/solve_bag`, `GET /api/hand_eye/result`;
+plus `POST /api/hand_eye/demo` and `/api/hand_eye/solve` for data-free verification.
 
 - Stage 1 defaults to **7×4 inner corners and 0.08 m squares** (matching
   `scripts/collect_calib_img.py` and `chessboard_calib.py`); change them on the page for a
