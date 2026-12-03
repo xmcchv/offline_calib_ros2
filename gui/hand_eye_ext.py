@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """手眼标定 GUI API：真实 bag 驱动的完整流水线 + 合成演示。
 
-四阶段与相机-雷达流水线一一对应：
-  ⓪ 话题配置/录制 → ① bag 抽取 → ② AX=XB 求解 → ③ 结果检验
+三阶段与相机-雷达流水线一一对应：
+  ⓪ 话题配置/录制 → ① bag 抽取·检测·AX=XB 求解 → ② 结果检验
 话题名来自 config/hand_eye.json（占位符不会被静默兜底）。
 录制在后台子进程执行，抽取/检测/求解同步执行并通过 JSON 返回日志。
 """
@@ -154,7 +154,11 @@ def api_topics():
 @bp.route("/api/hand_eye/bags")
 def api_bags():
     names = list_bags()
-    return jsonify(ok=True, bags=names, bag_root=CFG.BAG_ROOT)
+    extracted = [n for n in names
+                 if os.path.isfile(os.path.join(CFG.HAND_EYE_DATA_DIR,
+                                                f"{n}_hand_eye.npz"))]
+    return jsonify(ok=True, bags=names, extracted=extracted,
+                   bag_root=CFG.BAG_ROOT)
 
 
 @bp.route("/api/hand_eye/bag_topics", methods=["POST"])

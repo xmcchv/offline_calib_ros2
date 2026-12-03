@@ -686,54 +686,76 @@
 <div class="stepper">
   <div class="step active" data-s="0" onclick="heSwitchStage(0)">⓪ 话题配置 / 采集</div>
   <span class="arw">→</span>
-  <div class="step" data-s="1" onclick="heSwitchStage(1)">① 抽取与检测</div>
+  <div class="step" data-s="1" onclick="heSwitchStage(1)">① 抽取 · 检测 · AX=XB 求解</div>
   <span class="arw">→</span>
-  <div class="step" data-s="2" onclick="heSwitchStage(2)">② AX=XB 求解</div>
-  <span class="arw">→</span>
-  <div class="step" data-s="3" onclick="heSwitchStage(3)">③ 结果检验</div>
+  <div class="step" data-s="2" onclick="heSwitchStage(2)">② 结果检验</div>
 </div>
 
 <div class="stage" id="he-stage-0">
   <div class="wrap">
     <div>
       <div class="card">
-        <h2><span class="badge" style="background:#b45309">0</span>话题配置（占位符需替换）</h2>
+        <h2><span class="badge" style="background:#b45309">0</span>ROS2 连接 / 话题发现</h2>
         <div class="grid2">
-          <div><label>相机图像话题</label><input type="text" id="heImgTopic" placeholder="/PLACEHOLDER/camera/image_raw"></div>
-          <div><label>末端位姿话题</label><input type="text" id="hePoseTopic" placeholder="/PLACEHOLDER/tf"></div>
-          <div><label>位姿类型</label><select id="hePoseType">
-            <option value="tf">tf · TFMessage（末端 TF）</option>
-            <option value="pose">pose · PoseStamped（已解算位姿）</option>
-          </select></div>
-          <div><label>camera_info 话题</label><input type="text" id="heCiTopic" placeholder="/PLACEHOLDER/camera/camera_info"></div>
-          <div><label>基座 frame</label><input type="text" id="heBaseFrame" placeholder="base_link"></div>
-          <div><label>末端 frame</label><input type="text" id="heToolFrame" placeholder="tool0"></div>
+          <div>
+            <label>运行方式</label>
+            <select id="heRunner" onchange="heToggleRunner()">
+              <option value="local">本机（已配置 ROS2 环境）</option>
+              <option value="ssh">远端 SSH 主机</option>
+            </select>
+          </div>
+          <div><label>setup.bash（可选，采集前 source）</label><input type="text" id="heRosSetup" placeholder="/opt/ros/humble/setup.bash"></div>
+        </div>
+        <div id="heSshBox" class="hidden">
+          <label>SSH 目标（user@host）</label>
+          <input type="text" id="heSsh" placeholder="user@robot">
         </div>
         <div class="btnrow" style="margin-top:10px">
+          <button class="secondary" id="btnHeTopics" onclick="heDiscoverTopics()">刷新 ROS2 话题列表</button>
+        </div>
+        <div class="baglist small" id="heTopicList" style="margin-top:8px">
+          <div style="padding:12px;color:#999">尚未发现话题</div>
+        </div>
+        <div class="hint">点击话题可填入最近聚焦的话题输入框。无 ROS2 环境时也可先手动填写话题名（后续 bag 抽取不依赖 ROS2）。</div>
+      </div>
+
+      <div class="card">
+        <h2><span class="badge" style="background:#b45309">1</span>录制手眼 bag</h2>
+        <label>相机图像话题（必填）</label>
+        <input type="text" id="heImgTopic" placeholder="/PLACEHOLDER/camera/image_raw" onfocus="heTopicFocus=this.id">
+        <label>末端位姿话题（必填）</label>
+        <input type="text" id="hePoseTopic" placeholder="/PLACEHOLDER/tf" onfocus="heTopicFocus=this.id">
+        <label>位姿类型</label>
+        <select id="hePoseType">
+          <option value="tf">tf · TFMessage（末端 TF）</option>
+          <option value="pose">pose · PoseStamped（已解算位姿）</option>
+        </select>
+        <div class="grid2" style="margin-top:8px">
+          <div><label>基座 frame</label><input type="text" id="heBaseFrame" placeholder="base_link" onfocus="heTopicFocus=this.id"></div>
+          <div><label>末端 frame</label><input type="text" id="heToolFrame" placeholder="tool0" onfocus="heTopicFocus=this.id"></div>
+        </div>
+        <label class="checkline"><input type="checkbox" id="heWithCi" onchange="heToggleCi()"> 录制 camera_info</label>
+        <div id="heCiBox" class="hidden">
+          <label>camera_info 话题</label>
+          <input type="text" id="heCiTopic" value="/camera_info" onfocus="heTopicFocus=this.id">
+        </div>
+        <div class="grid2">
+          <div><label>输出 bag 名（留空自动生成）</label><input type="text" id="heOutput" placeholder="handeye_01"></div>
+          <div><label>录制秒数（0 = 手动点停止）</label><input type="number" id="heDuration" value="0" min="0" step="1"></div>
+        </div>
+        <div class="btnrow">
           <button class="secondary" onclick="heLoadCfg()">重新加载</button>
           <button class="secondary" onclick="heSaveCfg()">保存话题配置</button>
           <button class="secondary" onclick="heResetCfg()">恢复模板</button>
         </div>
         <div id="heCfgMsg" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
-      </div>
-      <div class="card">
-        <h2><span class="badge" style="background:#b45309">◎</span>话题发现与录制</h2>
-        <div class="grid2">
-          <div><label>ROS2 环境（可选）</label><input type="text" id="heRosSetup" placeholder="/opt/ros/humble/setup.bash"></div>
-          <div><label>SSH 主机（可选）</label><input type="text" id="heSsh" placeholder="user@robot"></div>
-          <div><label>输出 bag 名</label><input type="text" id="heOutput" placeholder="handeye_01"></div>
-          <div><label>时长(s，0=手动停止)</label><input type="number" id="heDuration" value="0" min="0"></div>
-        </div>
-        <div class="btnrow" style="margin-top:10px">
-          <button class="secondary" onclick="heDiscoverTopics()">发现 ROS2 话题</button>
-          <button id="btnHeRecord" onclick="heRecord()">● 录制 bag</button>
+        <div class="btnrow" style="margin-top:8px">
+          <button class="green" id="btnHeRecord" onclick="heRecord()">▶ 开始录制</button>
           <button class="secondary" onclick="heStopRecord()">停止</button>
         </div>
-        <label style="margin-top:8px"><input type="checkbox" id="heWithCi"> 同时录制 camera_info（内参需要）</label>
-        <div id="heTopicList" style="margin-top:8px"></div>
+        <div class="hint">写入 bag 根目录（阶段①可配置），sqlite3 格式；默认话题为占位符，保存真实话题后才能录制。录制完成后到阶段①刷新 bag 列表。</div>
       </div>
-    </div>
-    <div>
+
       <div class="card">
         <h2><span class="badge" style="background:#b45309">✓</span>Bag 与话题确认</h2>
         <div class="btnrow">
@@ -743,9 +765,15 @@
         <div id="heBagTopics" style="margin-top:8px;font-size:12px;color:var(--muted)">选择 bag 后列出话题，确认图像/位姿话题是否匹配配置。</div>
         <div class="hint" style="margin-top:8px">占位话题不会被静默兜底：抽取前必须在此确认配置话题确实存在于 bag 中。</div>
       </div>
+    </div>
+    <div>
       <div class="card">
         <h2>录制日志</h2>
-        <div class="logbox" id="heRecLog" style="height:260px">等待录制…</div>
+        <div class="btnrow" style="margin:0 0 8px">
+          <span id="heRecStatus" style="color:var(--muted);font-size:12px">就绪</span>
+        </div>
+        <div class="logbox" id="heRecLog" style="height:460px">等待录制…</div>
+        <div class="hint" style="margin-top:8px">录制在后台执行，日志实时刷新；完成后可切到阶段①抽取数据。</div>
       </div>
     </div>
   </div>
@@ -755,23 +783,55 @@
   <div class="wrap">
     <div>
       <div class="card">
-        <h2><span class="badge" style="background:#b45309">1</span>从 bag 抽取图像 + 末端位姿</h2>
-        <div class="grid2">
-          <div><label>选择 bag</label><select id="heExtractBag" onchange="heSyncBag()"></select></div>
-          <div><label>位姿类型</label><select id="heExtractPoseType">
-            <option value="tf">tf · TFMessage</option>
-            <option value="pose">pose · PoseStamped</option>
-          </select></div>
-          <div><label>基座 frame</label><input type="text" id="heExtractBase" placeholder="base_link"></div>
-          <div><label>末端 frame</label><input type="text" id="heExtractTool" placeholder="tool0"></div>
+        <h2><span class="badge" style="background:#b45309">0</span>数据准备 · 选择 Bag 场景</h2>
+        <div class="pathcfg">
+          <input type="text" id="heBagRootInput" placeholder="bag 根目录绝对路径（与相机-雷达共用）">
+          <button class="secondary" onclick="heApplyBagRoot()">应用</button>
         </div>
+        <div class="cur" id="heBagRootCur">当前：-</div>
+        <div class="btnrow" style="margin:6px 0 8px">
+          <button class="secondary" onclick="heSelAll(true)">全选</button>
+          <button class="secondary" onclick="heSelAll(false)">全不选</button>
+          <button class="secondary" onclick="heLoadBags()">刷新</button>
+        </div>
+        <div class="baglist" id="heBaglist"><div style="padding:12px;color:#999">加载中…</div></div>
+
+        <div class="topicbox" id="heTopicBox">
+          <div class="topichead">
+            <b>抽取话题确认（图像 / 末端位姿）</b>
+            <button class="secondary" id="btnHeScanTopics" onclick="heScanTopics()">扫描选中 bag 话题</button>
+          </div>
+          <label>图像话题（Image）</label>
+          <input type="text" id="heImgTopic2" list="heImgTopicOptions" placeholder="例如 /camera/image_raw">
+          <datalist id="heImgTopicOptions"></datalist>
+          <label>末端位姿话题（TF / PoseStamped）</label>
+          <input type="text" id="hePoseTopic2" list="hePoseTopicOptions" placeholder="例如 /tf">
+          <datalist id="hePoseTopicOptions"></datalist>
+          <div class="grid2" style="margin-top:8px">
+            <div><label>位姿类型</label><select id="heExtractPoseType">
+              <option value="tf">tf · TFMessage</option>
+              <option value="pose">pose · PoseStamped</option>
+            </select></div>
+            <div><label>基座 frame</label><input type="text" id="heExtractBase" placeholder="base_link"></div>
+            <div><label>末端 frame</label><input type="text" id="heExtractTool" placeholder="tool0"></div>
+          </div>
+          <div class="topicmsg ok" id="heTopicMsg" style="display:none"></div>
+          <div class="btnrow" style="margin-top:8px">
+            <button class="secondary" id="btnHeTopicSuggest" style="flex:1" onclick="heApplySuggestedTopics()">采用推荐话题</button>
+            <button id="btnHeTopicConfirm" style="flex:1" onclick="heConfirmTopics()">✓ 确认话题并保存</button>
+          </div>
+          <div class="topiclist hidden" id="heTopicListBox"></div>
+          <div class="hint" style="margin-bottom:0">抽取前会校验图像/位姿话题存在于所选 bag；占位话题不会被静默兜底。确认结果保存到 <code>config/hand_eye.json</code>。</div>
+        </div>
+
         <div class="btnrow" style="margin-top:10px">
-          <button id="btnHeExtract" style="flex:1" onclick="heExtract()">抽取</button>
+          <button class="secondary" id="btnHeExtract" style="flex:1" onclick="heExtract()">抽取数据</button>
         </div>
         <div id="heExtractResult" style="margin-top:8px"></div>
+        <div class="hint" style="margin-bottom:0">抽取结果（npz + 逐帧 PNG）保存到 <code>data/hand_eye/</code>，供本页检测与求解使用。</div>
       </div>
       <div class="card">
-        <h2>相机侧靶标检测参数</h2>
+        <h2><span class="badge" style="background:#b45309">1</span>相机侧靶标检测参数</h2>
         <div class="grid2">
           <div><label>靶标类型</label><select id="heTargetType">
             <option value="chessboard">棋盘格（solvePnP）</option>
@@ -783,22 +843,11 @@
         </div>
         <div class="hint" style="margin-top:8px">检测复用内参标定产出的 config/intrinsics.json（带畸变 K/D）。棋盘格规格与相机-雷达方法 B 一致，可分别设置。</div>
       </div>
-    </div>
-    <div>
       <div class="card">
-        <h2>抽取日志</h2>
-        <div class="logbox" id="heExtractLog" style="height:400px">等待抽取…</div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<div class="stage hidden" id="he-stage-2">
-  <div class="wrap">
-    <div>
-      <div class="card">
-        <h2><span class="badge" style="background:#b45309">2</span>手眼形态与求解</h2>
-        <label>安装方式</label>
+        <h2><span class="badge" style="background:#b45309">2</span>手眼形态与 AX=XB 求解</h2>
+        <label>用于求解的 bag（已抽取）</label>
+        <select id="heSolveBagSel" onchange="heSyncBag()"></select>
+        <label style="margin-top:8px">安装方式</label>
         <select id="heForm" onchange="heOnFormChange()">
           <option value="eye_in_hand">Eye-in-hand · 相机装在末端，靶标固定</option>
           <option value="eye_to_hand">Eye-to-hand · 相机固定，靶标装在末端</option>
@@ -838,18 +887,19 @@
     </div>
     <div>
       <div class="card">
-        <h2>求解日志</h2>
-        <div class="logbox" id="heLog" style="height:420px">等待求解…</div>
+        <h2>运行日志</h2>
+        <div class="logbox" id="heRunLog" style="height:460px">等待操作…</div>
+        <div class="hint" style="margin-top:8px">抽取与求解的日志统一显示在此处，按操作顺序追加；重新抽取会清空当前日志。</div>
       </div>
     </div>
   </div>
 </div>
 
-<div class="stage hidden" id="he-stage-3">
+<div class="stage hidden" id="he-stage-2">
   <div class="wrap">
     <div>
       <div class="card">
-        <h2><span class="badge" style="background:#b45309">3</span>求解结果</h2>
+        <h2><span class="badge" style="background:#b45309">2</span>求解结果</h2>
         <div id="heResult"><p style="color:#999">尚无结果，请先求解。</p></div>
         <div class="btnrow" style="margin-top:10px"><button class="secondary" onclick="heLoadResult()">重新加载结果</button></div>
       </div>
@@ -1850,7 +1900,9 @@ const HE_FORM_HINT={
   eye_in_hand:'相机固定在机器人末端，靶标固定在基座。机器人位姿取 T_base_gripper，相机侧 solvePnP 给 T_cam_target，求解 X = T_gripper_cam。',
   eye_to_hand:'相机固定在基座，靶标固定在机器人末端。输入同上，求解 X = T_base_cam。'
 };
-let HE_SOURCE='demo', HE_RESULT=null, HE_POSES=null, HE_BAGS=[];
+let HE_SOURCE='demo', HE_RESULT=null, HE_POSES=null, HE_BAGS=[],
+    HE_SELECTED=new Set(), HE_EXTRACTED=new Set(), HE_TOPIC_INFO=null,
+    heTopicFocus='heImgTopic';
 function heSetSource(s){
   HE_SOURCE=s;
   $('heSrcDemoBtn').classList.toggle('on',s==='demo');
@@ -1863,8 +1915,11 @@ function heOnFormChange(){
   $('heFormHint').textContent=HE_FORM_HINT[f]||'';
   $('heSemantics').textContent='求解目标：'+(f==='eye_in_hand'?'T_gripper_cam（相机相对末端）':'T_base_cam（相机相对基座）');
 }
+function heToggleRunner(){ $('heSshBox').classList.toggle('hidden',$('heRunner').value!=='ssh'); }
+function heToggleCi(){ $('heCiBox').classList.toggle('hidden',!$('heWithCi').checked); }
 function heInit(){
   heOnFormChange(); heSetSource(HE_SOURCE);
+  heToggleRunner(); heToggleCi();
   heLoadCfg(); heLoadBags(); heSyncBag();
 }
 function heSwitchStage(n){
@@ -1873,15 +1928,14 @@ function heSwitchStage(n){
     x.classList.toggle('active',+x.dataset.s===n);
     x.classList.toggle('done',+x.dataset.s<n);
   });
-  [0,1,2,3].forEach(i=>$('he-stage-'+i).classList.toggle('hidden',i!==n));
+  [0,1,2].forEach(i=>$('he-stage-'+i).classList.toggle('hidden',i!==n));
   if(n===1) heSyncBag();
-  if(n===3) heRenderResult();
+  if(n===2) heRenderResult();
   fitWrapColumns();
   root.querySelector('.stepper').scrollIntoView({behavior:'smooth',block:'start'});
 }
-function heLog(s){ const b=$('heLog'); b.innerHTML+=s+'\n'; b.scrollTop=b.scrollHeight; }
+function heRunLog(s){ const b=$('heRunLog'); b.innerHTML+=s+'\n'; b.scrollTop=b.scrollHeight; }
 function heRecLog(s){ const b=$('heRecLog'); b.innerHTML+=s+'\n'; b.scrollTop=b.scrollHeight; }
-function heExtractLog(s){ const b=$('heExtractLog'); b.innerHTML+=s+'\n'; b.scrollTop=b.scrollHeight; }
 
 function heFormCfg(){
   return {image_topic:$('heImgTopic').value.trim(), pose_topic:$('hePoseTopic').value.trim(),
@@ -1893,10 +1947,13 @@ async function heLoadCfg(){
     const r=await fetchJsonChecked('/api/hand_eye/config');
     const c=r.config||{};
     for(const [id,k] of [['heImgTopic','image_topic'],['hePoseTopic','pose_topic'],
-      ['heCiTopic','camera_info_topic'],['heBaseFrame','base_frame'],['heToolFrame','tool_frame']]){
-      $(id).value=c[k]||'';
+      ['heImgTopic2','image_topic'],['hePoseTopic2','pose_topic'],
+      ['heCiTopic','camera_info_topic'],['heBaseFrame','base_frame'],['heToolFrame','tool_frame'],
+      ['heExtractBase','base_frame'],['heExtractTool','tool_frame']]){
+      const el=$(id); if(el && document.activeElement!==el) el.value=c[k]||'';
     }
     $('hePoseType').value=c.pose_type||'tf';
+    const et=$('heExtractPoseType'); if(et) et.value=c.pose_type||'tf';
     $('heCfgMsg').innerHTML=(r.placeholders&&r.placeholders.length)
       ? '<span style="color:#b91c1c">⚠ 占位话题：'+escHtml(r.placeholders.join(', '))+'，请替换为真实话题并保存</span>'
       : '<span style="color:var(--ok)">✓ 话题已配置</span>';
@@ -1917,35 +1974,163 @@ async function heResetCfg(){
     await heLoadCfg();
   }catch(e){ $('heCfgMsg').innerHTML='<span class="er">'+escHtml(e.message)+'</span>'; }
 }
-function heExtra(){ return {ssh:$('heSsh').value.trim(), ros_setup:$('heRosSetup').value.trim()}; }
-function heFillTopic(k,t){ if(k==='image_topic') $('heImgTopic').value=t; else $('hePoseTopic').value=t; }
+function heExtra(){
+  return {ssh:$('heRunner').value==='ssh'?$('heSsh').value.trim():'',
+          ros_setup:$('heRosSetup').value.trim()};
+}
+function heFillTopic(k,enc){
+  const t=decodeURIComponent(enc);
+  const target=(k==='image_topic')?'heImgTopic':(k==='pose_topic')?'hePoseTopic':heTopicFocus;
+  if($(target)) $(target).value=t;
+}
 async function heDiscoverTopics(){
-  $('heTopicList').innerHTML='<span style="color:var(--muted)">发现中…</span>';
+  const btn=$('btnHeTopics'); btn.disabled=true; btn.textContent='发现中…';
+  $('heTopicList').innerHTML='<div style="padding:12px;color:#999">发现中…</div>';
   try{
     const r=await fetchJsonChecked('/api/hand_eye/topics',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify(heExtra())});
     if(!r.ok) throw new Error(r.error||'发现失败');
-    const link=(t,k)=>'<a href="javascript:;" onclick="heFillTopic(\''+k+'\',\''+escHtml(t)+'\')">'+escHtml(t)+'</a>';
-    const imgs=r.image_candidates||[], poses=r.pose_candidates||[];
-    $('heTopicList').innerHTML='<div class="hint">图像候选：'+(imgs.length?imgs.map(t=>link(t,'image_topic')).join(' · '):'无')+
-      '　位姿候选：'+(poses.length?poses.map(t=>link(t,'pose_topic')).join(' · '):'无')+'</div>';
-  }catch(e){ $('heTopicList').innerHTML='<span class="er">'+escHtml(e.message)+'</span>'; }
+    const all=[...new Set([...(r.lines||[]).map(x=>x.split()[0]).filter(Boolean),
+      ...(r.image_candidates||[]), ...(r.pose_candidates||[])])];
+    $('heTopicList').innerHTML=all.map(t=>{
+      const enc=encodeURIComponent(t);
+      return '<div class="topicitem"><span title="'+escHtml(t)+'">'+escHtml(t)+'</span>'+
+        '<button class="secondary" onclick="heFillTopic(\'image_topic\',\''+enc+'\')">图像</button>'+
+        '<button class="secondary" onclick="heFillTopic(\'pose_topic\',\''+enc+'\')">位姿</button></div>';
+    }).join('')||'<div style="padding:12px;color:#999">未发现话题</div>';
+  }catch(e){ $('heTopicList').innerHTML='<div class="er" style="padding:12px">'+escHtml(e.message)+'</div>'; }
+  finally{ btn.disabled=false; btn.textContent='刷新 ROS2 话题列表'; }
 }
 async function heLoadBags(){
   try{
-    const r=await fetchJsonChecked('/api/hand_eye/bags'); HE_BAGS=r.bags||[];
-    for(const id of ['heBagSel','heExtractBag']){
-      const s=$(id), old=s.value;
-      s.innerHTML=HE_BAGS.map(b=>'<option value="'+escHtml(b)+'">'+escHtml(b)+'</option>').join('')||'<option value="">（无 bag）</option>';
-      if(old && HE_BAGS.includes(old)) s.value=old;
-    }
-  }catch(e){ heRecLog('<span class="er">'+escHtml(e.message)+'</span>'); }
+    const r=await fetchJsonChecked('/api/hand_eye/bags');
+    HE_BAGS=r.bags||[]; HE_EXTRACTED=new Set(r.extracted||[]);
+    const names=new Set(HE_BAGS);
+    [...HE_SELECTED].forEach(n=>{if(!names.has(n)) HE_SELECTED.delete(n);});
+    const s=$('heBagSel'), old=s.value;
+    s.innerHTML=HE_BAGS.map(b=>'<option value="'+escHtml(b)+'">'+escHtml(b)+'</option>').join('')||'<option value="">（无 bag）</option>';
+    if(old && HE_BAGS.includes(old)) s.value=old;
+    const done=HE_BAGS.filter(b=>HE_EXTRACTED.has(b));
+    const sv=$('heSolveBagSel'), oldv=sv.value;
+    sv.innerHTML=done.map(b=>'<option value="'+escHtml(b)+'">'+escHtml(b)+'</option>').join('')||'<option value="">（请先抽取）</option>';
+    if(oldv && done.includes(oldv)) sv.value=oldv;
+    const root=$('heBagRootInput');
+    if(root && document.activeElement!==root) root.value=r.bag_root||'';
+    $('heBagRootCur').textContent='当前：'+(r.bag_root||'-');
+    heRenderBags();
+  }catch(e){ heRunLog('<span class="er">'+escHtml(e.message)+'</span>'); }
 }
+function heRenderBags(){
+  const box=$('heBaglist'); box.innerHTML='';
+  if(!HE_BAGS.length){ box.innerHTML='<div style="padding:12px;color:#999">未找到 bag</div>'; return; }
+  HE_BAGS.forEach(b=>{
+    const d=document.createElement('label'); d.className='bagitem';
+    d.innerHTML='<input type="checkbox" '+(HE_SELECTED.has(b)?'checked':'')+
+      ' onchange="heToggleBag(\''+encodeURIComponent(b)+'\',this.checked)">'+
+      '<span class="name">'+escHtml(b)+'</span>'+
+      '<span class="tag '+(HE_EXTRACTED.has(b)?'':'no')+'">'+(HE_EXTRACTED.has(b)?'已抽取':'未抽取')+'</span>';
+    box.appendChild(d);
+  });
+}
+function heToggleBag(enc,c){
+  const n=decodeURIComponent(enc);
+  c?HE_SELECTED.add(n):HE_SELECTED.delete(n);
+  heInvalidateTopics();
+}
+function heSelAll(v){ HE_SELECTED=new Set(v?HE_BAGS:[]); heRenderBags(); heInvalidateTopics(); }
 function heSyncBag(){
-  const a=$('heBagSel').value, b=$('heExtractBag').value;
-  if(a && a!==b) $('heExtractBag').value=a;
+  const a=$('heBagSel').value, b=$('heSolveBagSel').value;
+  if(a && a!==b && [...$('heSolveBagSel').options].some(o=>o.value===a)) $('heSolveBagSel').value=a;
   if(b && b!==a) $('heBagSel').value=b;
   if($('heBagSel').value) heBagTopics();
+}
+async function heApplyBagRoot(){
+  const v=$('heBagRootInput').value.trim();
+  if(!v && !confirm('留空将恢复内置默认 bag 目录，继续？')) return;
+  try{
+    const r=await fetchJsonChecked('/api/bag_root',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({bag_root:v})});
+    if(!r.ok) throw new Error(r.error||'设置失败');
+    await heLoadBags();
+    heRunLog('<span class="ok">✓ bag 根目录已设为 '+escHtml(r.bag_root||'')+'</span>');
+  }catch(e){ heRunLog('<span class="er">✗ '+escHtml(e.message)+'</span>'); }
+}
+function heInvalidateTopics(){
+  HE_TOPIC_INFO=null;
+  const m=$('heTopicMsg'); if(m) m.style.display='none';
+  const l=$('heTopicListBox'); if(l) l.classList.add('hidden');
+}
+function heRenderTopicStatus(){
+  const box=$('heTopicMsg'); if(!box) return;
+  if(!HE_TOPIC_INFO){ box.style.display='none'; return; }
+  const img=$('heImgTopic2').value.trim(), pose=$('hePoseTopic2').value.trim();
+  const names=new Set((HE_TOPIC_INFO.topics||[]).map(t=>t.topic));
+  const miss=[];
+  if(img&&!names.has(img)) miss.push('图像话题 '+img+' 不在所选 bag 中');
+  if(pose&&!names.has(pose)) miss.push('位姿话题 '+pose+' 不在所选 bag 中');
+  const tips=[], bothValid=img&&pose&&names.has(img)&&names.has(pose);
+  if((!img||!names.has(img)) && (HE_TOPIC_INFO.image_candidates||[]).length)
+    tips.push('推荐图像: '+HE_TOPIC_INFO.image_candidates[0]);
+  if((!pose||!names.has(pose)) && (HE_TOPIC_INFO.pose_candidates||[]).length)
+    tips.push('推荐位姿: '+HE_TOPIC_INFO.pose_candidates[0]);
+  if(!bothValid) (HE_TOPIC_INFO.placeholders||[]).forEach(k=>tips.push('⚠ '+k+' 仍是占位话题'));
+  if(miss.length||tips.length){
+    box.className='topicmsg warn';
+    box.innerHTML=miss.map(x=>'⚠ '+x).concat(tips.map(x=>'· '+x)).join('<br>');
+  }else{
+    box.className='topicmsg ok';
+    box.innerHTML='✓ 两个话题都存在于所选 bag，可以点「确认话题并保存」后抽取。';
+  }
+  box.style.display='block';
+}
+async function heScanTopics(){
+  const bag=HE_SELECTED.size?[...HE_SELECTED][0]:HE_BAGS[0];
+  if(!bag){ alert('请先选择 bag'); return; }
+  const btn=$('btnHeScanTopics'); btn.disabled=true; btn.textContent='扫描中…';
+  try{
+    const r=await fetchJsonChecked('/api/hand_eye/bag_topics',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({bag:bag})});
+    if(!r.ok) throw new Error(r.error||'扫描失败');
+    HE_TOPIC_INFO=r;
+    $('heImgTopicOptions').innerHTML=(r.image_candidates||[]).map(t=>'<option value="'+escHtml(t)+'"></option>').join('');
+    $('hePoseTopicOptions').innerHTML=(r.pose_candidates||[]).map(t=>'<option value="'+escHtml(t)+'"></option>').join('');
+    $('heTopicListBox').innerHTML=(r.topics||[]).map(t=>{
+      const enc=encodeURIComponent(t.topic), ty=(t.type||'').split('/').pop();
+      return '<div class="topicitem"><span title="'+escHtml(t.topic)+'">'+escHtml(t.topic)+'</span>'+
+        '<span class="ty">'+escHtml(ty)+' · '+(t.count||0)+' 条</span>'+
+        '<button class="secondary" onclick="heSetScannedTopic(\'img\',\''+enc+'\')">图像</button>'+
+        '<button class="secondary" onclick="heSetScannedTopic(\'pose\',\''+enc+'\')">位姿</button></div>';
+    }).join('')||'<div style="padding:8px;color:#999">未发现话题</div>';
+    $('heTopicListBox').classList.remove('hidden');
+    heRenderTopicStatus();
+    heRunLog('✓ 已扫描 '+escHtml(bag)+' 的话题（'+(r.topics||[]).length+' 个），请人工确认图像/位姿话题');
+  }catch(e){ heRunLog('<span class="er">✗ '+escHtml(e.message)+'</span>'); }
+  finally{ btn.disabled=false; btn.textContent='扫描选中 bag 话题'; }
+}
+function heSetScannedTopic(kind,enc){
+  const t=decodeURIComponent(enc);
+  if(kind==='img') $('heImgTopic2').value=t; else $('hePoseTopic2').value=t;
+  heRenderTopicStatus();
+}
+function heApplySuggestedTopics(){
+  if(!HE_TOPIC_INFO){ alert('请先扫描 bag 话题'); return; }
+  const i=(HE_TOPIC_INFO.image_candidates||[])[0], p=(HE_TOPIC_INFO.pose_candidates||[])[0];
+  if(i) $('heImgTopic2').value=i;
+  if(p) $('hePoseTopic2').value=p;
+  heRenderTopicStatus();
+}
+async function heConfirmTopics(){
+  const d={image_topic:$('heImgTopic2').value.trim(), pose_topic:$('hePoseTopic2').value.trim(),
+    pose_type:$('heExtractPoseType').value, base_frame:$('heExtractBase').value.trim(),
+    tool_frame:$('heExtractTool').value.trim()};
+  if(!d.image_topic||!d.pose_topic){ alert('请填写图像与位姿话题'); return; }
+  try{
+    await fetchJsonChecked('/api/hand_eye/config',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(d)});
+    await heLoadCfg();
+    heRenderTopicStatus();
+    heRunLog('<span class="ok">✓ 话题已确认并保存到 config/hand_eye.json</span>');
+  }catch(e){ heRunLog('<span class="er">✗ '+escHtml(e.message)+'</span>'); }
 }
 async function heBagTopics(){
   const bag=$('heBagSel').value; if(!bag) return;
@@ -1966,9 +2151,13 @@ async function hePollRecord(){
   try{
     const s=await fetchJsonChecked('/api/hand_eye/record/status');
     if(s.log&&s.log.length) $('heRecLog').innerHTML=s.log.map(escHtml).join('\n')+'\n';
-    if(s.running) setTimeout(hePollRecord,800);
-    else { if(s.error) heRecLog('<span class="er">'+escHtml(s.error)+'</span>'); await heLoadBags(); }
-  }catch(e){ heRecLog('<span class="er">'+escHtml(e.message)+'</span>'); }
+    if(s.running){ $('heRecStatus').textContent='录制中…'; setTimeout(hePollRecord,800); }
+    else {
+      $('heRecStatus').textContent=s.error?'失败':'就绪';
+      if(s.error) heRecLog('<span class="er">'+escHtml(s.error)+'</span>');
+      await heLoadBags();
+    }
+  }catch(e){ $('heRecStatus').textContent='失败'; heRecLog('<span class="er">'+escHtml(e.message)+'</span>'); }
 }
 async function heRecord(){
   const d=heFormCfg(); Object.assign(d,heExtra());
@@ -1977,8 +2166,8 @@ async function heRecord(){
     const r=await fetchJsonChecked('/api/hand_eye/record',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify(d)});
     if(!r.ok) throw new Error(r.error||'启动失败');
-    $('heRecLog').innerHTML=''; hePollRecord();
-  }catch(e){ heRecLog('<span class="er">'+escHtml(e.message)+'</span>'); }
+    $('heRecLog').innerHTML=''; $('heRecStatus').textContent='录制中…'; hePollRecord();
+  }catch(e){ $('heRecStatus').textContent='失败'; heRecLog('<span class="er">'+escHtml(e.message)+'</span>'); }
 }
 async function heStopRecord(){
   try{
@@ -1987,26 +2176,36 @@ async function heStopRecord(){
   }catch(e){ heRecLog('<span class="er">'+escHtml(e.message)+'</span>'); }
 }
 async function heExtract(){
-  const bag=$('heExtractBag').value;
-  if(!bag) throw new Error('请选择 bag');
-  const d={bag:bag, image_topic:$('heImgTopic').value.trim(), pose_topic:$('hePoseTopic').value.trim(),
+  const bags=[...HE_SELECTED];
+  if(!bags.length){ alert('请至少选择一个 bag'); return; }
+  const d={image_topic:$('heImgTopic2').value.trim(), pose_topic:$('hePoseTopic2').value.trim(),
     pose_type:$('heExtractPoseType').value, base_frame:$('heExtractBase').value.trim(),
     tool_frame:$('heExtractTool').value.trim()};
   const btn=$('btnHeExtract'); btn.disabled=true; btn.innerHTML='<span class="spin"></span> 抽取中…';
-  $('heExtractLog').innerHTML=''; $('heExtractResult').innerHTML='';
+  $('heRunLog').innerHTML=''; heRunLog('—— 从 bag 抽取 ——'); $('heExtractResult').innerHTML='';
+  let ok=0, fail=0, paired=0, images=0, poses=0, last=null;
   try{
-    const r=await fetchJsonChecked('/api/hand_eye/extract',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(d)});
-    (r.log||[]).forEach(x=>heExtractLog(escHtml(x)));
-    if(!r.ok) throw new Error(r.reason||r.error||'抽取失败');
-    $('heExtractResult').innerHTML='<div class="kpi small">'+
-      '<div class="box"><div class="v">'+r.n_paired+'</div><div class="l">配对帧</div></div>'+
-      '<div class="box"><div class="v">'+r.n_images+'</div><div class="l">图像帧</div></div>'+
-      '<div class="box"><div class="v">'+r.n_poses+'</div><div class="l">位姿帧</div></div></div>'+
-      '<div class="selhint" style="margin-top:6px">话题 '+escHtml(r.image_topic)+' / '+escHtml(r.pose_topic)+
-      ' · 时钟偏移 '+(r.clock_offset_ns/1e6).toFixed(1)+'ms · dt p95 '+(r.dt_p95_ns/1e6).toFixed(1)+'ms</div>';
-  }catch(e){ heExtractLog('<span class="er">✗ '+escHtml(e.message)+'</span>'); }
-  finally{ btn.disabled=false; btn.innerHTML='抽取'; }
+    for(const bag of bags){
+      heRunLog('▶ '+escHtml(bag));
+      const r=await fetchJsonChecked('/api/hand_eye/extract',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(Object.assign({bag:bag},d))});
+      (r.log||[]).forEach(x=>heRunLog(escHtml(x)));
+      if(!r.ok){ fail++; heRunLog('<span class="er">✗ '+escHtml(bag)+'：'+escHtml(r.reason||r.error||'抽取失败')+'</span>'); continue; }
+      ok++; paired+=r.n_paired||0; images+=r.n_images||0; poses+=r.n_poses||0; last=r;
+      heRunLog('<span class="ok">✓ '+escHtml(bag)+'：配对 '+(r.n_paired||0)+' 帧</span>');
+    }
+    if(ok){
+      $('heExtractResult').innerHTML='<div class="kpi small">'+
+        '<div class="box"><div class="v">'+paired+'</div><div class="l">配对帧合计</div></div>'+
+        '<div class="box"><div class="v">'+images+'</div><div class="l">图像帧合计</div></div>'+
+        '<div class="box"><div class="v">'+poses+'</div><div class="l">位姿帧合计</div></div></div>'+
+        '<div class="selhint" style="margin-top:6px">成功 '+ok+' 个 bag'+(fail?' · 失败 '+fail+' 个':'')+
+        (last?' · 最后话题 '+escHtml(last.image_topic)+' / '+escHtml(last.pose_topic):'')+'</div>';
+    }
+    heRunLog('<span class="'+(fail?'er':'ok')+'">抽取完成：成功 '+ok+' / 失败 '+fail+'</span>');
+    await heLoadBags();
+  }catch(e){ heRunLog('<span class="er">✗ '+escHtml(e.message)+'</span>'); }
+  finally{ btn.disabled=false; btn.innerHTML='抽取数据'; }
 }
 function heSolveParams(){
   const sq=+$('heSquare').value||0.08;
@@ -2014,24 +2213,25 @@ function heSolveParams(){
     pattern:[+$('heCols').value||7, +$('heRows').value||4]};
 }
 async function heSolveBag(){
-  const bag=$('heExtractBag').value;
-  if(!bag) throw new Error('请选择 bag');
+  const bag=$('heSolveBagSel').value;
+  if(!bag) throw new Error('请先抽取 bag 并选择用于求解的场景');
   const d=Object.assign({bag:bag, form:$('heForm').value},heSolveParams());
   const btn=$('btnHeSolveBag'); btn.disabled=true; btn.innerHTML='<span class="spin"></span> 求解中…';
-  $('heLog').innerHTML=''; HE_RESULT=null;
+  HE_RESULT=null;
   try{
-    heLog('真实 bag：'+escHtml(bag)+' · 形态：'+($('heForm').value==='eye_in_hand'?'Eye-in-hand':'Eye-to-hand'));
+    heRunLog('—— AX=XB 求解（真实 bag）——');
+    heRunLog('真实 bag：'+escHtml(bag)+' · 形态：'+($('heForm').value==='eye_in_hand'?'Eye-in-hand':'Eye-to-hand'));
     const r=await fetchJsonChecked('/api/hand_eye/solve_bag',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify(d)});
-    (r.log||[]).forEach(x=>heLog(escHtml(x)));
+    (r.log||[]).forEach(x=>heRunLog(escHtml(x)));
     if(!r.ok) throw new Error(r.reason||r.error||'求解失败');
     HE_RESULT=r; HE_POSES={form:d.form};
-    heLog('<span class="ok">✓ 求解完成，结果已写入 config/hand_eye_result.json</span>');
-    heLog('检测成功 '+r.n_detected+'/'+r.n_frames+' 帧 · 相对运动 '+r.n_pairs+' 组 · 重投影误差中位 '+Number(r.err_px_median).toFixed(3)+'px');
-    heLog('残差：旋转 '+Number(r.rms_rot_deg).toFixed(4)+'° · 平移 '+(r.rms_t_m*1000).toFixed(3)+'mm');
-    if(r.degeneracy) heLog('<span class="er">⚠ '+escHtml(r.degeneracy)+'</span>');
-    heSwitchStage(3);
-  }catch(e){ heLog('<span class="er">✗ '+escHtml(e.message)+'</span>'); }
+    heRunLog('<span class="ok">✓ 求解完成，结果已写入 config/hand_eye_result.json</span>');
+    heRunLog('检测成功 '+r.n_detected+'/'+r.n_frames+' 帧 · 相对运动 '+r.n_pairs+' 组 · 重投影误差中位 '+Number(r.err_px_median).toFixed(3)+'px');
+    heRunLog('残差：旋转 '+Number(r.rms_rot_deg).toFixed(4)+'° · 平移 '+(r.rms_t_m*1000).toFixed(3)+'mm');
+    if(r.degeneracy) heRunLog('<span class="er">⚠ '+escHtml(r.degeneracy)+'</span>');
+    heSwitchStage(2);
+  }catch(e){ heRunLog('<span class="er">✗ '+escHtml(e.message)+'</span>'); }
   finally{ btn.disabled=false; btn.innerHTML='▶ 用 bag 数据求解'; }
 }
 function heCollectPoses(){
@@ -2050,18 +2250,19 @@ function heCollectPoses(){
 async function heDemoSolve(){ await heRunMath('/api/hand_eye/demo'); }
 async function heManualSolve(){ await heRunMath('/api/hand_eye/solve'); }
 async function heRunMath(url){
-  $('heLog').innerHTML=''; HE_RESULT=null;
+  HE_RESULT=null;
+  heRunLog('—— AX=XB 数学验证 ——');
   try{
     const poses=heCollectPoses();
     const r=await fetchJsonChecked(url,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify(poses)});
     if(!r.ok) throw new Error(r.reason||'求解失败');
     HE_RESULT=r; HE_POSES={form:poses.form};
-    heLog('<span class="ok">✓ 数学验证完成（不写结果文件）</span>');
-    heLog('相对运动 '+r.n_pairs+' 组 · 残差 '+Number(r.rms_rot_deg).toFixed(4)+'° / '+(r.rms_t_m*1000).toFixed(3)+'mm');
-    if(r.rotation_error_deg!=null) heLog('对真值误差：'+Number(r.rotation_error_deg).toFixed(5)+'° · '+(r.translation_error_m*1000).toFixed(4)+'mm');
-    heSwitchStage(3);
-  }catch(e){ heLog('<span class="er">✗ '+escHtml(e.message)+'</span>'); }
+    heRunLog('<span class="ok">✓ 数学验证完成（不写结果文件）</span>');
+    heRunLog('相对运动 '+r.n_pairs+' 组 · 残差 '+Number(r.rms_rot_deg).toFixed(4)+'° / '+(r.rms_t_m*1000).toFixed(3)+'mm');
+    if(r.rotation_error_deg!=null) heRunLog('对真值误差：'+Number(r.rotation_error_deg).toFixed(5)+'° · '+(r.translation_error_m*1000).toFixed(4)+'mm');
+    heSwitchStage(2);
+  }catch(e){ heRunLog('<span class="er">✗ '+escHtml(e.message)+'</span>'); }
 }
 function heMatrixHtml(X){
   return '<div class="matrix"><table style="border:0">'+X.map(row=>'<tr>'+row.map(x=>'<td class="num">'+Number(x).toFixed(6)+'</td>').join('')+'</tr>').join('')+'</table></div>';

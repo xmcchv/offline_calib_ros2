@@ -12,8 +12,8 @@ the camera–LiDAR pipeline is shown by default:
 - **Camera–LiDAR calibration**: a complete four-stage pipeline (acquisition → intrinsics →
   extrinsics → visualization) that solves `T_cam_lidar` from bag images and point clouds
   (methods A/B/C).
-- **Hand–eye calibration (experimental)**: a separate four-stage pipeline (topic setup /
-  recording → bag extraction → AX=XB solving → result inspection) that reads real rosbag2
+- **Hand–eye calibration (experimental)**: a separate three-stage pipeline (topic setup /
+  recording → extraction & detection & AX=XB solving → result inspection) that reads real rosbag2
   images and end-effector poses, detects the target with camera-side solvePnP, and solves
   `T_gripper_cam` (eye-in-hand) or `T_base_cam` (eye-to-hand). Topics are configured
   separately and are placeholders by default; fill in the topics used by your bag.
@@ -218,27 +218,34 @@ Results are saved separately and never overwrite each other:
 ### Hand–eye calibration (real-bag pipeline)
 
 Switch to "Hand–eye calibration (experimental)" from the top pipeline dropdown. This is a
-four-stage page, parallel to and fully isolated from the camera–LiDAR pipeline:
+three-stage page, parallel to and fully isolated from the camera–LiDAR pipeline:
 
 - **⓪ Topic setup / recording**: `config/hand_eye.example.json` is a read-only template;
   `config/hand_eye.json` is the human-confirmed override. Image topic, pose topic,
   `pose_type` (`tf` / `pose`), base/tool frames and camera_info topic live here. Defaults are
   `/PLACEHOLDER/...` placeholders and are never silently substituted. The GUI discovers ROS2
   topics, inspects bag topics with one-click candidate fill, and records with
-  `ros2 bag record` (sqlite3) in the background.
-- **① Extraction & detection**: `hand_eye_extract.py` reads real bags with rosbags and pairs
-  image frames with end-effector poses by bag receive time (configurable tolerance), writing
-  `data/hand_eye/<bag>_hand_eye.npz` plus per-frame PNGs. Camera-side chessboard / ArUco
-  solvePnP with the same distorted intrinsics produces `T_cam_target`.
-- **② AX=XB solving**: eye-in-hand solves `T_gripper_cam`, eye-to-hand solves `T_base_cam`.
-  Park–Martin quaternion linear solution (rotation) → linear least squares (translation) →
-  scipy SE(3) nonlinear refinement. Warns on nearly collinear rotation axes; static frames
-  can be filtered by a minimum-motion threshold.
-- **③ Result inspection**: X matrix, number of relative-motion pairs, median reprojection
+  `ros2 bag record` (sqlite3) in the background. The page follows the camera–LiDAR stage 0
+  layout: topic discovery / recording / bag confirmation on the left, a 460 px record log
+  on the right.
+- **① Extraction & detection & AX=XB solving** (one page): the data-preparation card follows
+  the camera–LiDAR stage 2 "Data preparation · Select Bag Scene" layout — bag root config,
+  a multi-select bag list with extracted/not-extracted tags, and a topic-confirm panel
+  (scan actual topics, apply suggestions, confirm and save to `config/hand_eye.json`).
+  Multiple checked bags can be extracted in one run. `hand_eye_extract.py` reads real
+  bags with rosbags and pairs image frames with end-effector poses by bag receive time
+  (configurable tolerance), writing `data/hand_eye/<bag>_hand_eye.npz` plus per-frame PNGs.
+  Camera-side chessboard / ArUco solvePnP with the same distorted intrinsics produces
+  `T_cam_target`, after which eye-in-hand solves `T_gripper_cam` and eye-to-hand solves
+  `T_base_cam`. Park–Martin quaternion linear solution (rotation) → linear least squares
+  (translation) → scipy SE(3) nonlinear refinement. Warns on nearly collinear rotation axes;
+  static frames can be filtered by a minimum-motion threshold. Extraction and solver logs share
+  a single "Run log" panel on the same page.
+- **② Result inspection**: X matrix, number of relative-motion pairs, median reprojection
   error, rotation/translation residuals and degeneracy diagnostics. Results are written to
   `config/hand_eye_result.json` only — never to `calibration.json`.
 
-Without robot data, stage ② offers a collapsible "synthetic demo / manual poses" section:
+Without robot data, stage ① offers a collapsible "synthetic demo / manual poses" section:
 synthetic poses with known ground truth verify the math chain; these runs do not write a
 result file. Synthetic data recovers X exactly without noise; with 0.5 mm noise, rotation
 error < 0.1° and translation error < 0.4 mm (`tests/test_hand_eye.py`,
