@@ -47,9 +47,15 @@ def test_page_has_picker_on_all_path_inputs():
     html = app.test_client().get("/").get_data(as_text=True)
     for k in ("fsMask", "fsList", "openFsPicker", "fsConfirm"):
         assert k in html
-    for inp in ("acqFolder", "bagRootInput", "intriFolder",
-                "bagRootInput2", "heBagRootInput"):
+    # 普通路径输入：选完只回填输入框
+    for inp in ("acqFolder", "intriFolder"):
         assert "openFsPicker('" + inp + "','dir')" in html
+    # bag 根目录是三处共用的运行时状态：选完必须自动应用并刷新列表
+    for inp, cb in (("bagRootInput", "()=>applyBagRoot('bagRootInput')"),
+                    ("bagRootInput2", "()=>applyBagRoot('bagRootInput2')"),
+                    ("heBagRootInput", "heApplyBagRoot")):
+        assert "openFsPicker('" + inp + "','dir'," + cb + ")" in html
+    assert "if(FS_ONPICK) FS_ONPICK(FS_CUR);" in html
 
 
 def test_apply_bag_root_binds_its_own_input():
@@ -65,8 +71,26 @@ def test_apply_bag_root_binds_its_own_input():
     assert "if($('heBagRootInput')) $('heBagRootInput').value=BAG_ROOT;" in html
 
 
+def test_bag_root_picker_auto_applies_and_refreshes_both_lists():
+    """回归：文件夹选择器选完 bag 根目录即生效，不能只回填输入框。
+
+    阶段①「标定图像来源」和阶段②「选择 Bag 场景」都依赖 CFG.BAG_ROOT；
+    若picker 只写输入框而不调用 apply，用户会以为路径没同步。
+    """
+    html = app.test_client().get("/").get_data(as_text=True)
+    # applyBagRoot 同时刷新阶段② bag 列表与阶段①图像来源
+    assert "await Promise.all([reloadBags(), loadIntrinsicSources()]);" in html
+    # 手眼页改根目录时也要同步相机-雷达两阶段列表
+    assert ("await Promise.all([reloadBags(), loadIntrinsicSources()]);"
+            "  // 相机-雷达两阶段列表也同步刷新") in html
+    # 三处共用根目录的 picker 都带 onPick 回调
+    assert html.count("openFsPicker('bagRootInput','dir',") == 1
+    assert html.count("openFsPicker('bagRootInput2','dir',") == 1
+    assert html.count("openFsPicker('heBagRootInput','dir',") == 1
+
+
 def test_switch_bag_root_refreshes_bag_list(tmp_path):
-    """端到端：POST 新根目录后 /api/bags 立即返回新目录下的 bag。"""
+    """端到端：POST 新根目录后，阶段② bag 列表与阶段①图像来源都立即刷新。"""
     import config as CFG
     c = app.test_client()
     old = CFG.BAG_ROOT
@@ -84,11 +108,16 @@ def test_switch_bag_root_refreshes_bag_list(tmp_path):
         assert r["ok"] is True
         bags = c.get("/api/bags").get_json()["bags"]
         assert "bagX" in [b["name"] for b in bags]
-        # 切换到空目录后列表清空
+        # 阶段①「标定图像来源」必须看到同一批 bag（不能仍用旧根目录）
+        sources = c.get("/api/calib_sources").get_json()
+        assert sources["bag_root"] == str(tmp_path)
+        assert "bagX" in sources["bags"]
+        # 切换到空目录后两处列表都清空
         empty = tmp_path / "empty"
         empty.mkdir()
         c.post("/api/bag_root", json={"bag_root": str(empty)})
         assert c.get("/api/bags").get_json()["bags"] == []
+        assert c.get("/api/calib_sources").get_json()["bags"] == []
     finally:
         CFG.BAG_ROOT = old
         if old_settings is None:

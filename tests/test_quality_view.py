@@ -82,3 +82,24 @@ def test_quality_view_pages(client):
     main = client.get("/").get_data(as_text=True)
     assert 'data-t="quality"' in main
     assert 'id="qualityFrame"' in main
+
+
+def test_quality_view_draws_both_sensor_frames(client):
+    """雷达系/相机系视图都必须同时画出两套坐标轴，且另一套按外参旋转。"""
+    html = client.get("/quality_view").get_data(as_text=True)
+    assert 'id="btnAxes"' in html              # 可单独开关
+    assert "function frameSpecs()" in html
+    assert "groups.root.add(frames());" in html
+    # 两个坐标系的原点分别来自 T_cam_lidar 的平移/逆平移
+    assert "origin:camOriginLidar()" in html
+    assert "origin:radarOriginCamera()" in html
+    # 雷达系视图里的相机轴用 R^T；相机系视图里的雷达轴用 R
+    assert "rot:v=>vt(Tmat(),v)" in html
+    assert "rot:v=>mv(Tmat(),v)" in html
+    # 雷达系视图的相机视锥要从相机平面点逆变换回雷达系
+    assert "corners.map(p=>toLidar(p))" in html
+    # Canvas 2D 回退也画两套轴
+    assert "function drawAxes2d()" in html
+    assert "drawAxes2d();" in html
+    assert "世界原点 = " in html
+

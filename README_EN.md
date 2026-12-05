@@ -602,6 +602,10 @@ That tab embeds a 3D scene fed by `/api/quality_poses`, showing each bag's board
 
 - **LiDAR / camera frame toggle**: camera-frame normals match the report; LiDAR-frame normals
   are rotated by `R_cam_lidarᵀ`, so pairwise angles are identical in both views.
+  Both views draw **two coordinate frames** (LiDAR XYZ and camera XYZ; X red / Y green / Z blue,
+  blue LIDAR label / amber CAMERA label), with the other frame rotated by the extrinsic.
+  The LiDAR view additionally shows the camera frustum; the camera view omits a LiDAR frustum
+  (LiDAR FOV is not defined by camera intrinsics). Toggle both frames with the **Axes** button.
 - **Color** encodes each board's minimum angle to any other view (red &lt;15° degenerate,
   amber 15–25°, green ≥25°).
 - The **normal-density sphere** places all normals at one origin — a tight bundle means
