@@ -12,7 +12,7 @@ import os
 import numpy as np
 
 import config as CFG
-from config import DATA_DIR, OUT_DIR, CALIB_JSON, BAGS
+from config import OUT_DIR, CALIB_JSON, BAGS
 from camera_detect import detect as cam_detect
 from lidar_detect import detect as lidar_detect
 
@@ -79,7 +79,7 @@ def factory_T():
 
 
 def image_for(bag):
-    fs = sorted(f for f in glob.glob(f"{DATA_DIR}/{bag}_img_*.png")
+    fs = sorted(f for f in glob.glob(f"{CFG.DATA_DIR}/{bag}_img_*.png")
                 if "_aruco" not in f)
     return fs[0] if fs else None
 
@@ -100,7 +100,7 @@ def run(use_user_intrinsics=False, verbose=True):
                 print("  camera FAILED:", cr.get("reason"))
             continue
         cam = sort_pattern_centers(cr["centers_cam"], "camera")
-        lr = lidar_detect(f"{DATA_DIR}/{bag}_cloud.npy", CFG.ROI_DB[bag], verbose=verbose)
+        lr = lidar_detect(f"{CFG.DATA_DIR}/{bag}_cloud.npy", CFG.ROI_DB[bag], verbose=verbose)
         if not lr["ok"]:
             if verbose:
                 print("  lidar FAILED:", lr.get("reason"))

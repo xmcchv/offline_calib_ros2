@@ -13,7 +13,7 @@ import numpy as np
 import config as CFG
 # 只导入不随 GUI 修改的路径常量；所有可变配置统一走 CFG.* 动态读取，
 # 避免 `from config import X` 在 import 时固化值导致 GUI 改配置无效。
-from config import ROOT, DATA_DIR, OUT_DIR, CALIB_AUTO_JSON
+from config import ROOT, OUT_DIR, CALIB_AUTO_JSON
 
 ARUCO_DICT = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_250)
 
@@ -216,7 +216,7 @@ def auto_detect_scene(bag, verbose=False, intrinsics_override=None, roi_override
         meta.update(K_source="config/intrinsics.json (棋盘格标定)")
     meta.update(K=K, D=D, image_size=[W, H], distortion_model=dmodel)
 
-    fs = sorted(x for x in glob.glob(f"{DATA_DIR}/{bag}_img_*.png")
+    fs = sorted(x for x in glob.glob(f"{CFG.DATA_DIR}/{bag}_img_*.png")
                 if "_aruco" not in x)
     if not fs:
         meta["reason"] = "no extracted image"
@@ -227,7 +227,7 @@ def auto_detect_scene(bag, verbose=False, intrinsics_override=None, roi_override
         return None, None, meta
     cam = sort_pattern_centers(cr["centers_cam"], "camera")
 
-    cloud = f"{DATA_DIR}/{bag}_cloud.npy"
+    cloud = f"{CFG.DATA_DIR}/{bag}_cloud.npy"
     roi, info = auto_roi(cloud, verbose=verbose)
     # 人工确认过的 ROI 不依赖 auto_roi 成功：自动平面拟合失败时仍可用手调框继续标定。
     if roi is None and roi_override is None:

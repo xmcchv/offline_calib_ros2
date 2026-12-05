@@ -32,6 +32,8 @@ def api_bags():
                   "size_mb": _dir_size_mb(os.path.join(CFG.BAG_ROOT, b))}
                  for b in bags],
         "selected": CFG.BAGS,
+        "scope": CFG.ACTIVE_SCOPE, "bag_root": CFG.BAG_ROOT,
+        "data_dir": CFG.DATA_DIR,
     })
 
 
@@ -198,19 +200,33 @@ def api_bag_topics():
 
 @bp.route("/api/bag_root", methods=["GET", "POST"])
 def api_bag_root():
-    """读取 / 修改 bag 加载根目录（内参取图 + 外参抽取共用），自动持久化到 settings.json。"""
+    """读取 / 修改指定作用域的 bag 根目录，自动持久化到 settings.json。
+
+    scope 可由 query 或 body 传入（intrinsic/a/b/c/hand_eye），缺省为当前活动作用域。
+    五个作用域各自独立，改一个不会联动其它方法。
+    """
+    scope = (request.args.get("scope") or
+             ((request.get_json(silent=True) or {}).get("scope") if request.is_json else None)
+             or CFG.ACTIVE_SCOPE)
     if request.method == "POST":
         data = request.get_json(force=True)
         path = data.get("bag_root", "")
         try:
-            root = CFG.set_bag_root(path)
+            root = CFG.set_bag_root(path, scope=scope)
         except Exception as e:
             return jsonify({"ok": False, "error": str(e)}), 400
-        # 换根目录后，前端 bag 列表与内参来源需重新扫描
-        return jsonify({"ok": True, "bag_root": root,
-                        "msg": f"bag 根目录已设为 {root}"})
-    # GET：返回当前配置 + 该目录下的 bag 列表，方便单个接口刷新
+        return jsonify({"ok": True, "scope": scope, "bag_root": root,
+                        "msg": f"{CFG.SCOPE_LABELS[scope]} bag 根目录已设为 {root}"})
+    # GET：返回该作用域的配置 + 目录下的 bag 列表
+    root = CFG.BAG_ROOTS[scope]
     bags = sorted(os.path.basename(os.path.dirname(p))
-                  for p in glob.glob(os.path.join(CFG.BAG_ROOT, "*", "*.db3")))
-    return jsonify({"ok": True, "bag_root": CFG.BAG_ROOT,
+                  for p in glob.glob(os.path.join(root, "*", "*.db3")))
+    return jsonify({"ok": True, "scope": scope, "bag_root": root,
                     "bag_root_default": CFG.BAG_ROOT_DEFAULT, "bags": bags})
+
+
+@bp.route("/api/scope_paths")
+def api_scope_paths():
+    """返回全部作用域的 bag 根目录 / 抽取目录，供前端一次性初始化独立状态。"""
+    return jsonify({"ok": True, "scopes": CFG.all_scope_paths(),
+                    "active": CFG.ACTIVE_SCOPE})

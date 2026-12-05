@@ -311,7 +311,7 @@
   <div class="wrap">
     <div>
       <div class="card">
-        <h2>⚙ Bag 加载根目录（内参 / 外参共用）</h2>
+        <h2>⚙ Bag 加载根目录（相机内参独立）</h2>
         <div class="pathcfg">
           <input type="text" id="bagRootInput" placeholder="rosbag2 父目录绝对路径，例如 D:\datasets\rosbag2">
           <button class="secondary" onclick="openFsPicker('bagRootInput','dir',()=>applyBagRoot('bagRootInput'))">选择…</button>
@@ -319,7 +319,7 @@
           <button class="secondary" onclick="resetBagRoot()">默认</button>
         </div>
         <div class="cur" id="bagRootCur">当前：-</div>
-        <div class="hint">内参取图与外参抽取都从此目录扫描 bag（目录下每个含 .db3 的子目录即一个 rosbag2）。用「选择…」选中目录会自动应用并刷新下方「标定图像来源」与阶段② bag 列表；也可手动输入后点「应用」。可留空用内置默认目录。</div>
+        <div class="hint">此目录<b>仅供相机内参取图</b>，与外参 A/B/C、手眼各自独立，改这里不会影响其它方法。用「选择…」选中目录会自动应用并只刷新下方「标定图像来源」；也可手动输入后点「应用」。可留空用内置默认目录。</div>
       </div>
 
       <div class="card">
@@ -417,12 +417,12 @@
     <div class="card">
       <h2><span class="badge">0</span>数据准备 · 选择 Bag 场景</h2>
       <div class="pathcfg">
-        <input type="text" id="bagRootInput2" placeholder="bag 根目录绝对路径（与内参阶段共用）">
+        <input type="text" id="bagRootInput2" placeholder="bag 根目录绝对路径（当前外参方法独享）">
         <button class="secondary" onclick="openFsPicker('bagRootInput2','dir',()=>applyBagRoot('bagRootInput2'))">选择…</button>
         <button class="secondary" onclick="applyBagRoot('bagRootInput2')">应用</button>
       </div>
       <div class="cur" id="bagRootCur2">当前：-</div>
-      <div class="hint">用「选择…」选中目录会自动应用并刷新下方 bag 列表与阶段①的图像来源；也可手动输入后点「应用」。</div>
+      <div class="hint">此目录与抽取数据<b>按当前外参方法（A/B/C）各自独享</b>，切换方法会自动切到该方法自己的路径与 bag 列表；选中目录即自动应用，也可手动输入后点「应用」。</div>
       <div class="btnrow" style="margin:6px 0 8px">
         <button class="secondary" onclick="selAll(true)">全选</button>
         <button class="secondary" onclick="selAll(false)">全不选</button>
@@ -817,11 +817,12 @@
       <div class="card">
         <h2><span class="badge" style="background:#b45309">0</span>数据准备 · 选择 Bag 场景</h2>
         <div class="pathcfg">
-          <input type="text" id="heBagRootInput" placeholder="bag 根目录绝对路径（与相机-雷达共用）">
+          <input type="text" id="heBagRootInput" placeholder="bag 根目录绝对路径（手眼流水线独享）">
           <button class="secondary" onclick="openFsPicker('heBagRootInput','dir',heApplyBagRoot)">选择…</button>
           <button class="secondary" onclick="heApplyBagRoot()">应用</button>
         </div>
         <div class="cur" id="heBagRootCur">当前：-</div>
+        <div class="hint">手眼路径与抽取数据<b>完全独享</b>，不与相机-雷达标定互通；选中目录即自动应用。</div>
         <div class="btnrow" style="margin:6px 0 8px">
           <button class="secondary" onclick="heSelAll(true)">全选</button>
           <button class="secondary" onclick="heSelAll(false)">全不选</button>
@@ -993,8 +994,14 @@
 <script>
 let CFG = null, BAGS = [], selected = new Set();
 let ROI_DB = {};                 // 人工确认的 ROI: {bag: [xmin,xmax,ymin,ymax,zmin,zmax]}
-let BAG_ROOT = '';               // 当前 bag 根目录（内参/外参共用）
-let INTRI_BAGS = [], intriSelected = new Set();  // 内参阶段的 bag 多选
+// 五个路径作用域各自独立：内参 / 外参 A / B / C / 手眼。
+// BAG_ROOT 保留为「当前操作作用域」的镜像，供既有调用点读取；不再跨作用域同步。
+const SCOPES = ['intrinsic','a','b','c','hand_eye'];
+const SCOPE_LABELS = {intrinsic:'相机内参',a:'外参方法 A',b:'外参方法 B',c:'外参方法 C',hand_eye:'手眼标定'};
+let SCOPE_ROOTS = {intrinsic:'',a:'',b:'',c:'',hand_eye:''};  // 各作用域独立 bag 根目录
+let BAG_ROOT = '';                                // 当前作用域的镜像（随方法/流水线切换）
+let CURRENT_SCOPE = 'a';
+let INTRI_BAGS = [], intriSelected = new Set();  // 内参阶段的 bag 多选（intrinsic 作用域）
 const $=id=>document.getElementById(id);
 const escHtml=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -1209,7 +1216,7 @@ async function startRecord(){
 async function startChessboard(){
   const body=Object.assign(acqCommon(),{
     source:ACQ_SOURCE, image_topic:$('acqImageTopic').value.trim(),
-    bag:$('acqBagSel').value, bag_root:BAG_ROOT, folder:$('acqFolder').value.trim(),
+    bag:$('acqBagSel').value, bag_root:activeRoot(), folder:$('acqFolder').value.trim(),
     cols:+$('acqCols').value, rows:+$('acqRows').value,
     max_images:+$('acqMaxImages').value, min_interval:+$('acqInterval').value,
     no_window:$('acqNoWindow').checked});
@@ -1295,49 +1302,66 @@ function pollViz(){
 }
 $('vizIntMin').oninput=e=>{$('vizIntVal').textContent=e.target.value;};
 
-// ---------- bag 根目录：两阶段共用的可配置加载路径 ----------
+// ---------- bag 根目录：五个作用域各自独立，互不联动 ----------
+// 输入框 -> 作用域：内参固定 intrinsic；外参随当前方法 a/b/c；手眼固定 hand_eye。
+function rootInputScope(srcId){
+  if(srcId==='bagRootInput') return 'intrinsic';
+  if(srcId==='heBagRootInput') return 'hand_eye';
+  return CURRENT_SCOPE;  // bagRootInput2
+}
+function activeRoot(){ return SCOPE_ROOTS[CURRENT_SCOPE] || ''; }
 async function loadBagRoot(){
   try{
-    const r = await (await fetch('/api/bag_root')).json();
-    BAG_ROOT = r.bag_root || '';
+    const r = await (await fetch('/api/scope_paths')).json();
+    if(!r.ok) return;
+    SCOPES.forEach(s=>{ SCOPE_ROOTS[s]=(r.scopes[s]||{}).bag_root||''; });
     renderBagRoot();
   }catch(e){}
 }
 function renderBagRoot(){
-  ['bagRootInput','bagRootInput2'].forEach(id=>{const el=$(id); if(el && document.activeElement!==el) el.value=BAG_ROOT;});
-  ['bagRootCur','bagRootCur2'].forEach(id=>{const el=$(id); if(el) el.textContent='当前：'+(BAG_ROOT||'-');});
+  // 每个输入框只显示自己作用域的路径，绝不互相覆盖
+  const pairs=[['bagRootInput','bagRootCur','intrinsic'],
+               ['bagRootInput2','bagRootCur2',CURRENT_SCOPE],
+               ['heBagRootInput','heBagRootCur','hand_eye']];
+  pairs.forEach(([inp,cur,scope])=>{
+    const el=$(inp); if(el && document.activeElement!==el) el.value=SCOPE_ROOTS[scope]||'';
+    const c=$(cur); if(c) c.textContent='当前：'+(SCOPE_ROOTS[scope]||'-');
+  });
+  BAG_ROOT=SCOPE_ROOTS[CURRENT_SCOPE]||'';
 }
 async function applyBagRoot(srcId){
-  // srcId 必须传入实际点击的输入框：两处输入框可能显示不同的未提交值，
-  // 不能固定读 bagRootInput（否则阶段②改了路径点应用却提交阶段①的旧值）。
+  // srcId 决定改哪个作用域；只刷新该作用域自己的列表，不再全局同步。
+  const scope=rootInputScope(srcId);
   const el=srcId?$(srcId):null;
-  const v=(el?el.value:($('bagRootInput')?.value||'')).trim();
+  const v=(el?el.value:'').trim();
   if(!v){ if(!confirm('留空将恢复内置默认 bag 目录，继续？')) return; }
-  const r=await (await fetch('/api/bag_root',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bag_root:v})})).json();
+  const r=await (await fetch('/api/bag_root?scope='+scope,{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({bag_root:v,scope})})).json();
   if(!r.ok){alert('设置失败: '+(r.error||''));return;}
-  BAG_ROOT=r.bag_root; renderBagRoot(); invalidateTopics();
-  await Promise.all([reloadBags(), loadIntrinsicSources()]);
-  // 手眼页共用同一个 bag 根目录，同步刷新其输入显示与列表
-  if($('heBagRootInput')) $('heBagRootInput').value=BAG_ROOT;
-  if($('heBagRootCur')) $('heBagRootCur').textContent='当前：'+(BAG_ROOT||'-');
-  if(typeof heLoadBags==='function') await heLoadBags();
-  log('<span class="ok">✓ bag 根目录已设为 '+BAG_ROOT+'</span>');
+  SCOPE_ROOTS[scope]=r.bag_root;
+  if(scope===CURRENT_SCOPE){ BAG_ROOT=r.bag_root; invalidateTopics(); }
+  renderBagRoot();
+  if(scope==='intrinsic') await loadIntrinsicSources();
+  else if(scope==='hand_eye'){ if(typeof heLoadBags==='function') await heLoadBags(); }
+  else await reloadBags(scope);
+  log('<span class="ok">✓ '+SCOPE_LABELS[scope]+' bag 根目录已设为 '+r.bag_root+'</span>');
 }
 async function resetBagRoot(){
-  const r=await (await fetch('/api/bag_root')).json();
+  const scope=rootInputScope('bagRootInput');  // 默认按钮在阶段①：重置 intrinsic
+  const r=await (await fetch('/api/bag_root?scope='+scope)).json();
   const def=r.bag_root_default||'';
   if(!def){alert('未找到内置默认目录');return;}
-  const s=await (await fetch('/api/bag_root',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bag_root:def})})).json();
+  const s=await (await fetch('/api/bag_root?scope='+scope,{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({bag_root:def,scope})})).json();
   if(!s.ok){alert('恢复失败: '+(s.error||''));return;}
-  BAG_ROOT=s.bag_root; renderBagRoot(); invalidateTopics();
-  await Promise.all([reloadBags(), loadIntrinsicSources()]);
-  if($('heBagRootInput')) $('heBagRootInput').value=BAG_ROOT;
-  if($('heBagRootCur')) $('heBagRootCur').textContent='当前：'+(BAG_ROOT||'-');
-  if(typeof heLoadBags==='function') await heLoadBags();
+  SCOPE_ROOTS[scope]=s.bag_root; renderBagRoot();
+  if(scope==='intrinsic') await loadIntrinsicSources();
+  else await reloadBags(scope);
 }
 
-async function reloadBags(){
-  const r = await (await fetch('/api/bags')).json();
+async function reloadBags(scope){
+  const sc=scope||CURRENT_SCOPE;
+  const r = await (await fetch('/api/bags?scope='+encodeURIComponent(sc))).json();
   BAGS = r.bags; selected = new Set(r.selected);
   // 若持久化目录下没有历史选中的 bag，清理掉失效项
   const names=new Set(BAGS.map(b=>b.name));
@@ -1407,7 +1431,7 @@ async function scanBagTopics(quiet){
   const btn=$('btnScanTopics'); btn.disabled=true; btn.textContent='扫描中…';
   try{
     const r=await (await fetch('/api/bag_topics',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({bags,bag_root:BAG_ROOT})})).json();
+      body:JSON.stringify({bags,bag_root:activeRoot(),scope:CURRENT_SCOPE})})).json();
     if(!r.ok){ if(!quiet) alert('话题扫描失败: '+(r.error||'未知')); return; }
     TOPIC_INFO=r;
     $('imgTopicOptions').innerHTML=r.image_candidates.map(t=>`<option value="${t}"></option>`).join('');
@@ -1533,7 +1557,7 @@ async function doRoiPreview(){
   if(!bag){alert('请先选择一个已抽取的场景');return;}
   const btn=$('btnRoiPreview'); btn.disabled=true; btn.textContent='生成中…';
   try{
-    const j=await (await fetch('/api/roi_preview?bag='+encodeURIComponent(bag))).json();
+    const j=await (await fetch('/api/roi_preview?bag='+encodeURIComponent(bag)+'&scope='+CURRENT_SCOPE)).json();
     if(!j.ok){alert('预览失败: '+(j.reason||'未知'));return;}
     pendingRoiData=j;
     // data URI 中不能再拼查询参数，否则 base64 被破坏导致图片显示不出来
@@ -1597,7 +1621,7 @@ async function saveRoiDb(){
 async function doAutoCfg(){
   const bags=chosenBags(); if(!bags)return;
   setBusy('btnAutoCfg',true); log('自动提取配置（内参/ArUco/ROI）…');
-  const r=await (await fetch('/api/auto_extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bags})})).json();
+  const r=await (await fetch('/api/auto_extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bags,scope:CURRENT_SCOPE})})).json();
   if(r.intrinsics){
     $('Kbox').innerHTML=`<div class="grid3">${[0,1,2].map(i=>`<input type="text" class="k" value="${r.intrinsics.K[i].join(',')}">`).join('')}</div>`;
     $('D').value=r.intrinsics.D.join(',');
@@ -1621,7 +1645,7 @@ async function doExtract(){
   let r;
   try{
     r=await (await fetch('/api/extract',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({bags,img_topic:img,pc_topic:pc})})).json();
+      body:JSON.stringify({bags,img_topic:img,pc_topic:pc,scope:CURRENT_SCOPE})})).json();
   }catch(e){ r={ok:false,error:String(e)}; }
   if(!r.ok){
     setBusy('btnExtract',false);
@@ -1638,7 +1662,7 @@ async function doCalib(){
   const cfg=collectConfig();
   setBusy('btnCalib',true); $('logbox').innerHTML='';
   switchTab('log');
-  await fetch('/api/calibrate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bags,config:cfg})});
+  await fetch('/api/calibrate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bags,config:cfg,scope:CURRENT_SCOPE})});
   pollStatus(()=>{setBusy('btnCalib',false);loadResult();});
 }
 
@@ -1871,14 +1895,20 @@ window.addEventListener('resize',fitWrapColumns);
 
 // 阶段②：方法 A / B / C 各自的配置面板
 let CALIB_METHOD='a';
-function switchCalibMethod(m){
+async function switchCalibMethod(m){
   CALIB_METHOD=m;
+  // 外参 A/B/C 各有独立 bag 根目录与抽取数据；切方法即切 scope 并重载自己的列表。
+  CURRENT_SCOPE=m;
+  BAG_ROOT=SCOPE_ROOTS[m]||'';
   const sel=$('calibMethodSelect');
   if(sel) sel.value=m;
   $('calib-panel-a').classList.toggle('hidden',m!=='a');
   $('calib-panel-b').classList.toggle('hidden',m!=='b');
   $('calib-panel-c').classList.toggle('hidden',m!=='c');
   fitWrapColumns();
+  renderBagRoot();
+  invalidateTopics();
+  try{ await reloadBags(m); }catch(e){}
   if(m==='c') loadRingCfg();
   if(m==='b') refreshCbExt();
 }
@@ -2111,8 +2141,9 @@ async function heDiscoverTopics(){
 }
 async function heLoadBags(){
   try{
-    const r=await fetchJsonChecked('/api/hand_eye/bags');
+    const r=await fetchJsonChecked('/api/hand_eye/bags?scope=hand_eye');
     HE_BAGS=r.bags||[]; HE_EXTRACTED=new Set(r.extracted||[]);
+    if(r.bag_root) SCOPE_ROOTS.hand_eye=r.bag_root;
     const names=new Set(HE_BAGS);
     [...HE_SELECTED].forEach(n=>{if(!names.has(n)) HE_SELECTED.delete(n);});
     const s=$('heBagSel'), old=s.value;
@@ -2156,15 +2187,14 @@ async function heApplyBagRoot(){
   const v=$('heBagRootInput').value.trim();
   if(!v && !confirm('留空将恢复内置默认 bag 目录，继续？')) return;
   try{
-    const r=await fetchJsonChecked('/api/bag_root',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({bag_root:v})});
+    const r=await fetchJsonChecked('/api/bag_root?scope=hand_eye',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({bag_root:v,scope:'hand_eye'})});
     if(!r.ok) throw new Error(r.error||'设置失败');
-    BAG_ROOT=r.bag_root;
-    renderBagRoot();  // 同步相机-雷达两处输入框
-    invalidateTopics();
-    await Promise.all([reloadBags(), loadIntrinsicSources()]);  // 相机-雷达两阶段列表也同步刷新
+    SCOPE_ROOTS.hand_eye=r.bag_root;
+    renderBagRoot();       // 只同步手眼输入框，不动相机-雷达
     await heLoadBags();
-    heRunLog('<span class="ok">✓ bag 根目录已设为 '+escHtml(r.bag_root||'')+'</span>');
+    heRunLog('<span class="ok">✓ 手眼 bag 根目录已设为 '+escHtml(r.bag_root||'')+'</span>');
   }catch(e){ heRunLog('<span class="er">✗ '+escHtml(e.message)+'</span>'); }
 }
 function heInvalidateTopics(){
@@ -2433,9 +2463,9 @@ function setIntrinsicSource(s){
   $('srcFolderPane').classList.toggle('hidden',s!=='folder');
 }
 async function loadIntrinsicSources(){
-  const r=await (await fetch('/api/calib_sources')).json();
+  const r=await (await fetch('/api/calib_sources?scope=intrinsic')).json();
   if(r.error) return;
-  if(r.bag_root){BAG_ROOT=r.bag_root; renderBagRoot();}
+  if(r.bag_root){SCOPE_ROOTS.intrinsic=r.bag_root; renderBagRoot();}
   // bag 多选列表
   INTRI_BAGS=r.bags||[];
   const valid=new Set(INTRI_BAGS);
@@ -2466,7 +2496,7 @@ async function doIntrinsic(){
   const path=INTRI_SOURCE==='folder'?$('intriFolder').value.trim():'';
   if(INTRI_SOURCE==='bag' && !paths.length){alert('请至少选择一个 bag');return;}
   if(INTRI_SOURCE==='folder' && !path){alert('请填写图片文件夹路径');return;}
-  const body={source:INTRI_SOURCE,paths,path,bag_root:BAG_ROOT,
+  const body={source:INTRI_SOURCE,paths,path,scope:'intrinsic',bag_root:SCOPE_ROOTS.intrinsic,
     cols:+$('cbCols').value,rows:+$('cbRows').value,
     square_m:+$('cbSquare').value,max_images:+$('cbMaxImg').value,
     auto_select:CB_MODE==='auto',

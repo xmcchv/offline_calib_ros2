@@ -22,13 +22,36 @@ import os
 import threading
 import webbrowser
 
-from flask import Flask
+from flask import Flask, request
 
+import config as CFG
 from gui import (acquire, basic, chessboard_ext, extrinsic, fs_picker,
                  hand_eye_ext, intrinsic, ring_ext, scene, viz_report)
 
 app = Flask(__name__)
 PORT = 5089
+
+
+@app.before_request
+def _activate_scope():
+    """按请求里的 scope 切换当前路径作用域（bag 根目录 + 抽取数据目录）。
+
+    前端每个功能区块都带自己的 scope：intrinsic / a / b / c / hand_eye。
+    缺省 'a' 保持 CLI 与旧调用的行为。下游模块统一读 CFG.BAG_ROOT/CFG.DATA_DIR 镜像。
+    """
+    # 方法专属 API 固定其 scope，避免调用方漏传导致读到方法 A 的数据目录。
+    path = request.path
+    if path.startswith("/api/cb_ext/"):
+        scope = "b"
+    elif path.startswith("/api/ring_ext/"):
+        scope = "c"
+    elif path.startswith("/api/hand_eye/"):
+        scope = "hand_eye"
+    else:
+        scope = request.args.get("scope")
+        if not scope and request.is_json:
+            scope = (request.get_json(silent=True) or {}).get("scope")
+    CFG.set_active_scope(scope or "a")
 
 app.register_blueprint(acquire.bp)
 app.register_blueprint(basic.bp)

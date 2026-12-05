@@ -122,10 +122,15 @@ python chessboard_calib.py --folder data/calib_imgs --cols 7 --rows 4 --square 0
 python chessboard_calib.py --folder data/calib_imgs --auto-select       # reject low-quality views
 ```
 
-- **Configurable bag root**: intrinsics and extrinsics share one `BAG_ROOT`, default
-  `data/rosbag2/`. Enter an absolute path in stage 1 "Bag root directory" and click Apply
-  (stage 2 has the same field); the value persists in `config/settings.json`. CLI uses
-  `--bag-root`. API: `GET/POST /api/bag_root`.
+- **Bag roots are scope-isolated**: five independent scopes — intrinsics (`intrinsic`),
+  extrinsic methods `a`/`b`/`c`, and `hand_eye`. Extraction data directories are isolated too
+  (A keeps `data/calib_extract/`, B/C use `data/calib_extract_b/` and `data/calib_extract_c/`,
+  hand-eye uses `data/hand_eye/`). Changing one scope never affects the others. Each card's
+  "Bag root directory" applies only to its own scope (picking a folder auto-applies; switching
+  extrinsic method loads that method's own path and bag list). Values persist in
+  `config/settings.json` under `bag_roots` (the legacy top-level `bag_root` is migrated to all
+  scopes as initial values). APIs: `GET /api/scope_paths`, `GET/POST /api/bag_root?scope=<scope>`,
+  `GET /api/bags?scope=<scope>`.
 - **Multi-bag selection**: stage 1 "From Bag packages (multi-select)" supports several bags
   (select all / clear / refresh). Images from each bag's image topic are merged in proportion
   (`load_from_bags`, at least 16 frames per bag, total bounded by a budget), giving more
@@ -164,16 +169,16 @@ The GUI top bar is the full pipeline, executed left to right:
 | Stage | Page | What it does |
 |---|---|---|
 | **0 Acquisition** | stage 0 | Discover ROS 2 topics; record a bag with required image/cloud topics (plus optional topics, camera_info, tf); collect checkerboard images from a live topic, a bag or an image folder. Calls `scripts/record_bag.py` and `scripts/collect_calib_img.py` in the background with live logs, then refreshes bag/image sources for later stages. |
-| **1 Intrinsics** | stage 1 | Set the bag root (shared with stage 2, persisted); detect checkerboard corners and run Zhang calibration to obtain K/D from **several rosbag2 files or an image folder**; switch between manual count and automatic outlier rejection; save to `config/intrinsics.json`; "Apply to extrinsic calibration" fills stage 2 and persists. |
-| **2 Extrinsics** | stage 2 | Bag root shared with stage 1 (same field on this page); select bags → **confirm topics** (scan actual topics, confirm/adjust image and cloud topics, "use recommended" available) → "Auto-extract config" → "Extract data" → (optional) **LiDAR ROI confirmation** → "Start calibration" → read the extrinsic matrix, RMSE and overlays. Topic scanning starts automatically on entry; topics are validated before extraction and a mismatch lists candidates and blocks the run. Extraction logs show topics/frame counts per bag plus an "N/M succeeded" summary and refresh the "extracted" badge (any of sampled images, accumulated cloud, or frame-sync data counts). |
+| **1 Intrinsics** | stage 1 | Set the bag root (`intrinsic` scope, fully independent from extrinsics and hand-eye, persisted); detect checkerboard corners and run Zhang calibration to obtain K/D from **several rosbag2 files or an image folder**; switch between manual count and automatic outlier rejection; save to `config/intrinsics.json`; "Apply to extrinsic calibration" fills stage 2 and persists. |
+| **2 Extrinsics** | stage 2 | Bag root and extraction data are **isolated per method A/B/C**; switching method loads that method's own path and bag list. Select bags → **confirm topics** (scan actual topics, confirm/adjust image and cloud topics, "use recommended" available) → "Auto-extract config" → "Extract data" → (optional) **LiDAR ROI confirmation** → "Start calibration" → read the extrinsic matrix, RMSE and overlays. Topic scanning starts automatically on entry; topics are validated before extraction and a mismatch lists candidates and blocks the run. Extraction logs show topics/frame counts per bag plus an "N/M succeeded" summary and refresh the "extracted" badge (any of sampled images, accumulated cloud, or frame-sync data counts). |
 | **3 Validation** | stage 3 | **Quality diagnostics** (3D view of board poses across bags: LiDAR/camera frames, normal-density sphere, error lines) plus interactive 3D (geometry check / RGB point cloud / camera view / frame-synchronized view / adjustable time window), **static image output** (2×2 composite with low-intensity filtered RGB mapping) and reprojection overlays. |
 
 Every local data-path field (bag root ×3, checkerboard image folder ×2) has a "Select…" button
 that opens a unified browser: navigate drives, double-click subfolders, click a folder to select
 and confirm to fill the field. `/api/fs/browse` is read-only.
 
-Stage 2 begins with a shared "Data preparation · Select Bag Scene" card to set the bag root,
-confirm topics and extract data. The **extrinsic method** dropdown then switches between
+Stage 2 begins with a "Data preparation · Select Bag Scene" card to set the current method's
+bag root, confirm topics and extract data. The **extrinsic method** dropdown then switches between
 independent configuration panels (ROI only in A, checkerboard spec only in B, ring detection in C).
 Runtime logs, calibration results and reprojection overlays on the right are shared by all methods.
 Results are saved separately and never overwrite each other:

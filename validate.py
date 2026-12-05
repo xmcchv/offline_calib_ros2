@@ -10,7 +10,8 @@ import os
 import cv2
 import numpy as np
 
-from config import DATA_DIR, OUT_DIR, CALIB_JSON, IMAGE_WIDTH, IMAGE_HEIGHT
+import config as CFG
+from config import OUT_DIR, CALIB_JSON, IMAGE_WIDTH, IMAGE_HEIGHT
 from calibrate import run as calibrate_run
 
 
@@ -96,7 +97,7 @@ def evaluate(result=None, verbose=True):
 
 
 def image_for(bag):
-    fs = sorted(f for f in glob.glob(f"{DATA_DIR}/{bag}_img_*.png")
+    fs = sorted(f for f in glob.glob(f"{CFG.DATA_DIR}/{bag}_img_*.png")
                 if "_aruco" not in f)
     return fs[0] if fs else None
 
@@ -178,7 +179,7 @@ def main():
     K = np.array(result["K"])
     D = np.array(result.get("D", [0, 0, 0, 0, 0]))
     for item in evals:
-        cp = f"{DATA_DIR}/{item['bag']}_cloud.npy"
+        cp = f"{CFG.DATA_DIR}/{item['bag']}_cloud.npy"
         op = os.path.join(OUT_DIR, f"overlay_{item['bag']}.png")
         n = draw_overlay(item, T, K, D, cp, op)
         print(f"Saved {op} ({n} points projected)")

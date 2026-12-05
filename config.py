@@ -22,8 +22,28 @@ MARKED_DIR = os.path.join(DATA_ROOT, "calib_marked")       # 标注后的棋盘�
 OUT_DIR = os.path.join(ROOT, "output")                     # 派生输出（叠加图等）
 BAG_ROOT_DEFAULT = os.path.join(DATA_ROOT, "rosbag2")      # rosbag2 父目录
 HAND_EYE_DATA_DIR = os.path.join(DATA_ROOT, "hand_eye")     # 手眼抽取数据（与相机-雷达隔离）
+
+# ---------- 路径作用域（scope）----------
+# 每条流水线/方法各自持有 bag 根目录与抽取数据目录，互不串扰：
+#   intrinsic 相机内参取图；a/b/c 相机-雷达外参三方法；hand_eye 手眼标定。
+# 运行时由 API 层按请求的 scope 调用 set_active_scope()，把 BAG_ROOT/DATA_DIR
+# 指向该作用域的镜像；下游模块继续读 CFG.BAG_ROOT/CFG.DATA_DIR，无需逐个改签名。
+SCOPES = ("intrinsic", "a", "b", "c", "hand_eye")
+SCOPE_LABELS = {
+    "intrinsic": "相机内参", "a": "外参方法 A", "b": "外参方法 B",
+    "c": "外参方法 C", "hand_eye": "手眼标定",
+}
+# 各作用域的抽取数据目录。方法 A 沿用历史 data/calib_extract，保证已有抽取数据不丢；
+# B/C 用独立子目录；内参取图直接读 bag，抽取目录仅作占位隔离；手眼沿用独立目录。
+DATA_DIRS = {
+    "intrinsic": os.path.join(DATA_ROOT, "calib_extract_intrinsic"),
+    "a": DATA_DIR,
+    "b": os.path.join(DATA_ROOT, "calib_extract_b"),
+    "c": os.path.join(DATA_ROOT, "calib_extract_c"),
+    "hand_eye": HAND_EYE_DATA_DIR,
+}
 for _d in (CONFIG_DIR, DATA_ROOT, DATA_DIR, IMG_DIR, MARKED_DIR, OUT_DIR,
-           HAND_EYE_DATA_DIR):
+           HAND_EYE_DATA_DIR, *DATA_DIRS.values()):
     os.makedirs(_d, exist_ok=True)
 
 # ---------- 持久化配置 ----------
@@ -65,20 +85,68 @@ def _default_bag_root():
 
 _SETTINGS = load_settings()
 
-# 模块加载时读取持久化 bag 根目录（失效则回退默认，避免迁移后指向旧路径）
-BAG_ROOT = _SETTINGS.get("bag_root")
-if not BAG_ROOT or not os.path.isdir(BAG_ROOT):
-    BAG_ROOT = _default_bag_root()
+
+def _valid_scope_root(value):
+    return value if value and os.path.isdir(value) else None
 
 
-def set_bag_root(path):
-    """运行时修改 bag 根目录（进程内 + 持久化），返回规范化后的绝对路径。"""
+# 每个作用域独立的 bag 根目录，持久化在 settings.json 的 bag_roots 映射里。
+# 迁移：旧版只有顶层 "bag_root"，首次读取时复制给全部作用域，之后互不干扰。
+_BAG_ROOTS = {s: _valid_scope_root((_SETTINGS.get("bag_roots") or {}).get(s))
+              for s in SCOPES}
+_legacy_root = _valid_scope_root(_SETTINGS.get("bag_root"))
+for _s in SCOPES:
+    if not _BAG_ROOTS[_s]:
+        _BAG_ROOTS[_s] = _legacy_root or _default_bag_root()
+BAG_ROOTS = _BAG_ROOTS
+
+# 当前活动作用域：BAG_ROOT / DATA_DIR 是它的镜像，供既有下游代码动态读取。
+# 默认 a（外参方法 A），与 CLI 历史行为一致；GUI 每个请求按 scope 切换。
+ACTIVE_SCOPE = "a"
+BAG_ROOT = BAG_ROOTS[ACTIVE_SCOPE]
+DATA_DIR = DATA_DIRS[ACTIVE_SCOPE]
+
+
+def set_active_scope(scope):
+    """切换当前作用域，同步 BAG_ROOT/DATA_DIR 镜像。未知 scope 返回 False。"""
+    global ACTIVE_SCOPE, BAG_ROOT, DATA_DIR
+    if scope not in SCOPES:
+        return False
+    ACTIVE_SCOPE = scope
+    BAG_ROOT = BAG_ROOTS[scope]
+    DATA_DIR = DATA_DIRS[scope]
+    return True
+
+
+def scope_paths(scope=None):
+    """返回指定（或当前）作用域的 bag_root / data_dir 副本。"""
+    s = scope or ACTIVE_SCOPE
+    return {"scope": s, "bag_root": BAG_ROOTS[s], "data_dir": DATA_DIRS[s]}
+
+
+def all_scope_paths():
+    """全部作用域路径，供 GUI 一次性加载各自独立的输入状态。"""
+    return {s: {"bag_root": BAG_ROOTS[s], "data_dir": DATA_DIRS[s],
+                "label": SCOPE_LABELS[s]} for s in SCOPES}
+
+
+def set_bag_root(path, scope=None):
+    """修改某个作用域的 bag 根目录（进程内 + 持久化），返回规范化绝对路径。
+
+    scope=None 时作用于当前活动作用域；保留旧版单参数调用方式。
+    """
     global BAG_ROOT
+    s = scope or ACTIVE_SCOPE
+    if s not in SCOPES:
+        raise ValueError(f"未知路径作用域: {s}")
     path = os.path.abspath(os.path.expanduser(str(path)))
     if not os.path.isdir(path):
         raise ValueError(f"bag 根目录不存在: {path}")
-    BAG_ROOT = path
-    save_settings({"bag_root": path})
+    BAG_ROOTS[s] = path
+    # 同时写顶层 bag_root 供旧版 CLI/脚本读取（仅作默认，不再驱动多作用域）
+    save_settings({"bag_root": path, "bag_roots": BAG_ROOTS})
+    if s == ACTIVE_SCOPE:
+        BAG_ROOT = path
     return path
 
 

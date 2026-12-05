@@ -174,7 +174,7 @@ def test_api_hand_eye_bag_routes(monkeypatch, tmp_path):
     assert r["ok"] is True and r["placeholders"] == []
     assert c.get("/api/hand_eye/config").get_json()["config"]["pose_topic"] == "/tf"
 
-    monkeypatch.setattr(api, "list_bags", lambda: ["fake_bag"])
+    monkeypatch.setattr(api, "list_bags", lambda bag_root=None: ["fake_bag"])
     assert c.get("/api/hand_eye/bags").get_json()["bags"] == ["fake_bag"]
 
     monkeypatch.setattr(api, "list_bag_topics", lambda name, root=None: [

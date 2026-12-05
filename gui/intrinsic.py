@@ -16,10 +16,11 @@ bp = Blueprint("intrinsic", __name__)
 def api_calib_sources():
     """列出内参标定的可用输入源（bag 目录 / 图片文件夹）与默认棋盘格参数。
 
-    支持 ?bag_root=<绝对路径> 临时指定 bag 根目录（不传则用当前配置）。
+    内参固定使用 intrinsic 作用域自己的 bag 根目录，不受外参方法 A/B/C 改动影响。
+    ?bag_root=<绝对路径> 可临时覆盖（不传则用 intrinsic 作用域配置）。
     """
     try:
-        bag_root = request.args.get("bag_root") or None
+        bag_root = request.args.get("bag_root") or CFG.BAG_ROOTS["intrinsic"]
         return jsonify(CB.list_sources(bag_root=bag_root))
     except Exception as e:
         return jsonify({"error": str(e)}), 400
@@ -53,13 +54,13 @@ def _intrinsic_worker(data):
     try:
         src = data.get("source", "folder")
         path = data.get("path", "")
-        # 运行时 bag 根目录：一旦传入就同步到全局配置，保证取图/抽取/外参一致
+        # 内参只使用 intrinsic 作用域自己的 bag 根目录，与外参 A/B/C 完全隔离
         bag_root = data.get("bag_root") or None
         if bag_root:
-            root = CFG.set_bag_root(bag_root)
-            cb(f"bag 根目录: {root}")
+            root = CFG.set_bag_root(bag_root, scope="intrinsic")
+            cb(f"内参 bag 根目录: {root}")
         else:
-            root = CFG.BAG_ROOT
+            root = CFG.BAG_ROOTS["intrinsic"]
         cols = int(data.get("cols", CB.DEFAULT_PATTERN[0]))
         rows = int(data.get("rows", CB.DEFAULT_PATTERN[1]))
         square = float(data.get("square_m", CB.DEFAULT_SQUARE_M))

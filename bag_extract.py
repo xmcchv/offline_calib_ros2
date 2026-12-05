@@ -31,7 +31,12 @@ from rosbags.rosbag2 import Reader
 from rosbags.typesys import Stores, get_typestore
 
 import config as CFG
-from config import BAG_ROOT, DATA_DIR, BAGS
+from config import BAGS
+
+# DATA_DIR 必须是动态读取：GUI 按 scope 切换当前抽取目录（方法 A/B/C 各自独立），
+# 静态 from import 会锁定模块加载时的路径，导致切方法后仍写回旧目录。
+def _out_dir():
+    return CFG.DATA_DIR
 
 # 帧同步配对容差：点云帧与其最近图像帧的接收时间差上限。
 # 实测本数据集 per-frame 差中位 0.05s、p95 0.11s，0.15s 覆盖全部有效帧。
@@ -98,7 +103,8 @@ def pair_frames(pc_t, img_t, tol_ns=PAIR_TOL_NS, robust_k=PAIR_ROBUST_K):
     return dict(img_idx=img_idx, dt_ns=dt, keep=keep, offset_ns=offset,
                 dynamic_tol_ns=dynamic, median_abs_ns=int(median_abs),
                 mad_ns=int(mad), n_hard_drop=n_hard, n_robust_drop=n_robust)
-os.makedirs(DATA_DIR, exist_ok=True)
+for _d in CFG.DATA_DIRS.values():
+    os.makedirs(_d, exist_ok=True)
 
 
 def _say(msg, log_cb=None):
@@ -267,12 +273,12 @@ def process_bag(name, bag_root=None, img_topic=None, pc_topic=None, log_cb=None,
     idxs = sorted({0, len(imgs) // 4, len(imgs) // 2,
                    3 * len(imgs) // 4, len(imgs) - 1})
     for j in idxs:
-        fn = os.path.join(DATA_DIR, f"{name}_img_{j:04d}.png")
+        fn = os.path.join(_out_dir(), f"{name}_img_{j:04d}.png")
         write_png(fn, imgs[j], imgs[j].shape[1], imgs[j].shape[0])
 
     # ---- 保留原输出：整包累计点云（标定用，文件名不变）----
     acc = np.concatenate(pcs, axis=0)
-    fp = os.path.join(DATA_DIR, f"{name}_cloud.npy")
+    fp = os.path.join(_out_dir(), f"{name}_cloud.npy")
     np.save(fp, acc)
     _say(f"    cloud.npy: {len(acc)} pts, "
          f"intensity p50={np.percentile(acc[:, 3], 50):.1f} "
@@ -300,7 +306,7 @@ def process_bag(name, bag_root=None, img_topic=None, pc_topic=None, log_cb=None,
         # 图像栈：全部图像帧堆成 (M,H,W,3) uint8
         img_stack = np.stack(imgs, axis=0).astype(np.uint8)
 
-        fp2 = os.path.join(DATA_DIR, f"{name}_frames.npz")
+        fp2 = os.path.join(_out_dir(), f"{name}_frames.npz")
         np.savez_compressed(
             fp2, pts=pts, offsets=offsets, img_idx=paired_img_idx,
             imgs=img_stack, pc_t=pc_t[kept_idx], img_t=img_t[paired_img_idx],

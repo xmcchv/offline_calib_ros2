@@ -153,12 +153,14 @@ def api_topics():
 
 @bp.route("/api/hand_eye/bags")
 def api_bags():
-    names = list_bags()
+    # 手眼只用自己作用域的 bag 根目录，与相机-雷达五个作用域互不串扰
+    root = CFG.BAG_ROOTS["hand_eye"]
+    names = list_bags(bag_root=root)
     extracted = [n for n in names
                  if os.path.isfile(os.path.join(CFG.HAND_EYE_DATA_DIR,
                                                 f"{n}_hand_eye.npz"))]
     return jsonify(ok=True, bags=names, extracted=extracted,
-                   bag_root=CFG.BAG_ROOT)
+                   bag_root=root, scope="hand_eye")
 
 
 @bp.route("/api/hand_eye/bag_topics", methods=["POST"])
@@ -169,7 +171,7 @@ def api_bag_topics():
     if not name:
         return jsonify(ok=False, error="请选择 bag")
     try:
-        topics = list_bag_topics(name, data.get("bag_root") or None)
+        topics = list_bag_topics(name, data.get("bag_root") or CFG.BAG_ROOTS["hand_eye"])
     except Exception as e:
         return jsonify(ok=False, error=f"读取 bag 话题失败: {e}")
     names = [t["topic"] for t in topics]
@@ -256,7 +258,8 @@ def api_extract():
     def cb(msg):
         logs.append(str(msg))
 
-    res = process_bag(name, cfg=cfg, log_cb=cb)
+    # 手眼抽取固定用 hand_eye 作用域根目录，避免误用相机-雷达的路径
+    res = process_bag(name, bag_root=CFG.BAG_ROOTS["hand_eye"], cfg=cfg, log_cb=cb)
     res["log"] = logs
     return jsonify(res), (200 if res.get("ok") else 400)
 
