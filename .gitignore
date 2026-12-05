@@ -6,12 +6,14 @@ config/*.yaml
 !config/*.example.json
 
 data/
+xuanji_data/
 
 output/
 
 scripts/__pycache__
 
 gui/__pycache__
+.venv/
 
 
 

@@ -168,6 +168,10 @@ The GUI top bar is the full pipeline, executed left to right:
 | **2 Extrinsics** | stage 2 | Bag root shared with stage 1 (same field on this page); select bags → **confirm topics** (scan actual topics, confirm/adjust image and cloud topics, "use recommended" available) → "Auto-extract config" → "Extract data" → (optional) **LiDAR ROI confirmation** → "Start calibration" → read the extrinsic matrix, RMSE and overlays. Topic scanning starts automatically on entry; topics are validated before extraction and a mismatch lists candidates and blocks the run. Extraction logs show topics/frame counts per bag plus an "N/M succeeded" summary and refresh the "extracted" badge (any of sampled images, accumulated cloud, or frame-sync data counts). |
 | **3 Validation** | stage 3 | **Quality diagnostics** (3D view of board poses across bags: LiDAR/camera frames, normal-density sphere, error lines) plus interactive 3D (geometry check / RGB point cloud / camera view / frame-synchronized view / adjustable time window), **static image output** (2×2 composite with low-intensity filtered RGB mapping) and reprojection overlays. |
 
+Every local data-path field (bag root ×3, checkerboard image folder ×2) has a "Select…" button
+that opens a unified browser: navigate drives, double-click subfolders, click a folder to select
+and confirm to fill the field. `/api/fs/browse` is read-only.
+
 Stage 2 begins with a shared "Data preparation · Select Bag Scene" card to set the bag root,
 confirm topics and extract data. The **extrinsic method** dropdown then switches between
 independent configuration panels (ROI only in A, checkerboard spec only in B, ring detection in C).

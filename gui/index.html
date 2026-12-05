@@ -94,6 +94,28 @@
   .pathcfg input{flex:1;min-width:0}
   .pathcfg button{white-space:nowrap;padding:6px 10px;font-size:12px}
   .pathcfg .cur{font-size:10px;color:#6b7280;font-family:Consolas,monospace;margin-top:3px;word-break:break-all}
+  .pathrow{display:flex;gap:6px;align-items:flex-end}
+  .pathrow input{flex:1;min-width:0}
+  .pathrow button{white-space:nowrap;padding:6px 10px;font-size:12px}
+  /* ---- 通用路径选择弹窗 ---- */
+  .fsmask{position:fixed;inset:0;z-index:4000;background:rgba(8,12,18,.55);display:flex;align-items:center;justify-content:center}
+  .fsmask[hidden]{display:none}
+  .fsbox{background:var(--panel);border-radius:10px;width:min(680px,92vw);max-height:82vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+  .fshead{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .fshead b{font-size:14px}
+  .fshead button{padding:4px 10px;font-size:12px}
+  .fsbody{padding:12px 16px;overflow:auto;min-height:180px}
+  .fsnav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+  .fsnav button{padding:5px 10px;font-size:11.5px}
+  .fslist{border:1px solid var(--line);border-radius:6px;max-height:340px;overflow:auto;margin-top:8px}
+  .fsitem{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line);cursor:pointer;font-family:Consolas,monospace;font-size:12px}
+  .fsitem:last-child{border-bottom:0}
+  .fsitem:hover{background:#eff6ff}
+  .fsitem.sel{background:#dbeafe;color:#1d4ed8;font-weight:600}
+  .fsitem .ico{color:var(--accent);flex:none}
+  .fsempty{padding:16px;color:#999;font-size:12px;text-align:center}
+  .fsfoot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
+  .fsfoot .fscur{flex:1;min-width:0;font-family:Consolas,monospace;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* ---- bag 多选列表（内参来源） ---- */
   .baglist.small{max-height:170px}
   .bagitem.sel-on{background:#eff6ff}
@@ -245,7 +267,10 @@
         </div>
         <div id="acqPaneFolder" class="hidden">
           <label>图片文件夹路径</label>
-          <input type="text" id="acqFolder" placeholder="例如 D:\datasets\calib_imgs_in">
+          <div class="pathrow">
+            <input type="text" id="acqFolder" placeholder="例如 D:\datasets\calib_imgs_in">
+            <button class="secondary" onclick="openFsPicker('acqFolder','dir')">选择…</button>
+          </div>
         </div>
         <div class="grid2" style="margin-top:8px">
           <div><label>内角点列数</label><input type="number" id="acqCols" value="7" min="3"></div>
@@ -289,7 +314,8 @@
         <h2>⚙ Bag 加载根目录（内参 / 外参共用）</h2>
         <div class="pathcfg">
           <input type="text" id="bagRootInput" placeholder="rosbag2 父目录绝对路径，例如 D:\datasets\rosbag2">
-          <button class="secondary" onclick="applyBagRoot()">应用</button>
+          <button class="secondary" onclick="openFsPicker('bagRootInput','dir')">选择…</button>
+          <button class="secondary" onclick="applyBagRoot('bagRootInput')">应用</button>
           <button class="secondary" onclick="resetBagRoot()">默认</button>
         </div>
         <div class="cur" id="bagRootCur">当前：-</div>
@@ -315,7 +341,10 @@
         </div>
         <div id="srcFolderPane" class="hidden">
           <label>图片文件夹路径（绝对路径）</label>
-          <input type="text" id="intriFolder" placeholder="例如 D:\...\calib_imgs">
+          <div class="pathrow">
+            <input type="text" id="intriFolder" placeholder="例如 D:\...\calib_imgs">
+            <button class="secondary" onclick="openFsPicker('intriFolder','dir')">选择…</button>
+          </div>
           <label>或选择已发现的目录</label>
           <select id="intriFolderSel"></select>
           <div class="hint" style="margin-top:8px">支持 png/jpg/jpeg/bmp/tif。建议 15~30 张、覆盖不同距离与倾角、棋盘格占画面 &gt;20%。</div>
@@ -389,7 +418,8 @@
       <h2><span class="badge">0</span>数据准备 · 选择 Bag 场景</h2>
       <div class="pathcfg">
         <input type="text" id="bagRootInput2" placeholder="bag 根目录绝对路径（与内参阶段共用）">
-        <button class="secondary" onclick="applyBagRoot()">应用</button>
+        <button class="secondary" onclick="openFsPicker('bagRootInput2','dir')">选择…</button>
+        <button class="secondary" onclick="applyBagRoot('bagRootInput2')">应用</button>
       </div>
       <div class="cur" id="bagRootCur2">当前：-</div>
       <div class="btnrow" style="margin:6px 0 8px">
@@ -786,6 +816,7 @@
         <h2><span class="badge" style="background:#b45309">0</span>数据准备 · 选择 Bag 场景</h2>
         <div class="pathcfg">
           <input type="text" id="heBagRootInput" placeholder="bag 根目录绝对路径（与相机-雷达共用）">
+          <button class="secondary" onclick="openFsPicker('heBagRootInput','dir')">选择…</button>
           <button class="secondary" onclick="heApplyBagRoot()">应用</button>
         </div>
         <div class="cur" id="heBagRootCur">当前：-</div>
@@ -914,6 +945,30 @@
 </div>
 </div><!-- /pipeline-handeye -->
 
+<!-- ============ 通用路径选择弹窗（文件夹 / 文件） ============ -->
+<div id="fsMask" class="fsmask" hidden>
+  <div class="fsbox">
+    <div class="fshead">
+      <b id="fsTitle">选择路径</b>
+      <button class="secondary" onclick="fsClose()">✕ 关闭</button>
+    </div>
+    <div class="fsbody">
+      <div class="pathrow">
+        <input type="text" id="fsPath" placeholder="输入路径后回车，或直接点击下方目录进入">
+        <button class="secondary" onclick="fsGo()">前往</button>
+      </div>
+      <div class="fsnav" id="fsNav"></div>
+      <div class="selhint" id="fsMsg">&nbsp;</div>
+      <div class="fslist" id="fsList"></div>
+    </div>
+    <div class="fsfoot">
+      <span class="fscur" id="fsCur">当前选择：-</span>
+      <button class="secondary" onclick="fsClose()">取消</button>
+      <button onclick="fsConfirm()">选择此路径</button>
+    </div>
+  </div>
+</div>
+
 <!-- ============ 图片放大预览（所有 img 通用，含动态生成） ============ -->
 <div id="imgLightbox" class="lightbox" hidden>
   <div class="lb-top">
@@ -940,6 +995,47 @@ let BAG_ROOT = '';               // 当前 bag 根目录（内参/外参共用�
 let INTRI_BAGS = [], intriSelected = new Set();  // 内参阶段的 bag 多选
 const $=id=>document.getElementById(id);
 const escHtml=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------------- 通用本地路径选择器 ----------------
+// mode: 'dir' 选文件夹 | 'file' 选文件；onPick(path) 回调写入目标输入框
+let FS_TARGET=null, FS_MODE='dir', FS_EXTS=null, FS_CUR='', FS_ONPICK=null;
+function openFsPicker(inputId, mode, onPick, exts){
+  FS_TARGET=inputId; FS_MODE=mode||'dir'; FS_EXTS=exts||null;
+  FS_ONPICK=typeof onPick==='function'?onPick:null;
+  $('fsTitle').textContent=FS_MODE==='file'?'选择文件':'选择文件夹';
+  const start=(inputId&&$(inputId)&&$(inputId).value.trim())||'';
+  FS_CUR=start;
+  $('fsMask').hidden=false;
+  fsBrowse(start);
+  setTimeout(()=>$('fsPath').focus(),30);
+}
+function fsClose(){ $('fsMask').hidden=true; FS_TARGET=null; FS_ONPICK=null; }
+function fsBrowse(path){
+  $('fsMsg').textContent='加载中…';
+  fetchJsonChecked('/api/fs/browse',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({path:path,mode:FS_MODE,exts:FS_EXTS})}).then(r=>{
+    if(!r.ok){ $('fsMsg').innerHTML='<span class="er">'+escHtml(r.error||'浏览失败')+'</span>'; return; }
+    $('fsPath').value=r.path||'';
+    const nav=[];
+    if(r.drives&&r.drives.length) r.drives.forEach(d=>nav.push('<button class="secondary" onclick="fsBrowse(\''+escHtml(d).replace(/\\/g,'\\\\')+'\')">'+escHtml(d)+'</button>'));
+    if(r.parent) nav.push('<button class="secondary" onclick="fsBrowse(\''+escHtml(r.parent).replace(/\\/g,'\\\\')+'\')">↑ 上级</button>');
+    $('fsNav').innerHTML=nav.join('');
+    const dirs=(r.dirs||[]).map(d=>'<div class="fsitem" ondblclick="fsBrowse(\''+escHtml(d.path).replace(/\\/g,'\\\\')+'\')" onclick="fsPick(\''+escHtml(d.path).replace(/\\/g,'\\\\')+'\',this)"><span class="ico">📁</span><span>'+escHtml(d.name)+'</span></div>');
+    const files=(r.files||[]).map(f=>'<div class="fsitem" onclick="fsPick(\''+escHtml(f.path).replace(/\\/g,'\\\\')+'\',this)"><span class="ico">📄</span><span>'+escHtml(f.name)+'</span></div>');
+    $('fsList').innerHTML=dirs.concat(files).join('')||'<div class="fsempty">（空目录）</div>';
+    $('fsMsg').textContent=FS_MODE==='file'?'双击文件夹进入，单击文件选中':'双击进入子文件夹，单击选中当前目录';
+    if(r.path){ FS_CUR=r.path; fsSetCur(r.path); }
+  }).catch(e=>{ $('fsMsg').innerHTML='<span class="er">'+escHtml(e.message)+'</span>'; });
+}
+function fsSetCur(p){ $('fsCur').textContent='当前选择：'+(p||'-'); }
+function fsPick(p,el){ FS_CUR=p; fsSetCur(p); document.querySelectorAll('.fsitem.sel').forEach(x=>x.classList.remove('sel')); if(el) el.classList.add('sel'); }
+function fsGo(){ fsBrowse($('fsPath').value.trim()); }
+function fsConfirm(){
+  if(!FS_CUR){ alert('请先选择一个路径'); return; }
+  if(FS_TARGET&&$(FS_TARGET)) $(FS_TARGET).value=FS_CUR;
+  if(FS_ONPICK) FS_ONPICK(FS_CUR);
+  fsClose();
+}
 
 // ---------------- 图片放大预览：document 级事件委托，覆盖所有 img（含动态生成） ----------------
 const LB={box:null,stage:null,img:null,caption:null,counter:null,zoomTag:null,
@@ -1209,13 +1305,20 @@ function renderBagRoot(){
   ['bagRootInput','bagRootInput2'].forEach(id=>{const el=$(id); if(el && document.activeElement!==el) el.value=BAG_ROOT;});
   ['bagRootCur','bagRootCur2'].forEach(id=>{const el=$(id); if(el) el.textContent='当前：'+(BAG_ROOT||'-');});
 }
-async function applyBagRoot(){
-  const v=($('bagRootInput')?.value ?? $('bagRootInput2')?.value ?? '').trim();
+async function applyBagRoot(srcId){
+  // srcId 必须传入实际点击的输入框：两处输入框可能显示不同的未提交值，
+  // 不能固定读 bagRootInput（否则阶段②改了路径点应用却提交阶段①的旧值）。
+  const el=srcId?$(srcId):null;
+  const v=(el?el.value:($('bagRootInput')?.value||'')).trim();
   if(!v){ if(!confirm('留空将恢复内置默认 bag 目录，继续？')) return; }
   const r=await (await fetch('/api/bag_root',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bag_root:v})})).json();
   if(!r.ok){alert('设置失败: '+(r.error||''));return;}
   BAG_ROOT=r.bag_root; renderBagRoot(); invalidateTopics();
   await Promise.all([reloadBags(), loadIntrinsicSources()]);
+  // 手眼页共用同一个 bag 根目录，同步刷新其输入显示与列表
+  if($('heBagRootInput')) $('heBagRootInput').value=BAG_ROOT;
+  if($('heBagRootCur')) $('heBagRootCur').textContent='当前：'+(BAG_ROOT||'-');
+  if(typeof heLoadBags==='function') await heLoadBags();
   log('<span class="ok">✓ bag 根目录已设为 '+BAG_ROOT+'</span>');
 }
 async function resetBagRoot(){
@@ -1226,6 +1329,9 @@ async function resetBagRoot(){
   if(!s.ok){alert('恢复失败: '+(s.error||''));return;}
   BAG_ROOT=s.bag_root; renderBagRoot(); invalidateTopics();
   await Promise.all([reloadBags(), loadIntrinsicSources()]);
+  if($('heBagRootInput')) $('heBagRootInput').value=BAG_ROOT;
+  if($('heBagRootCur')) $('heBagRootCur').textContent='当前：'+(BAG_ROOT||'-');
+  if(typeof heLoadBags==='function') await heLoadBags();
 }
 
 async function reloadBags(){
@@ -2051,6 +2157,8 @@ async function heApplyBagRoot(){
     const r=await fetchJsonChecked('/api/bag_root',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({bag_root:v})});
     if(!r.ok) throw new Error(r.error||'设置失败');
+    BAG_ROOT=r.bag_root;
+    renderBagRoot();  // 同步相机-雷达两处输入框
     await heLoadBags();
     heRunLog('<span class="ok">✓ bag 根目录已设为 '+escHtml(r.bag_root||'')+'</span>');
   }catch(e){ heRunLog('<span class="er">✗ '+escHtml(e.message)+'</span>'); }
